@@ -7,7 +7,7 @@ const corsHeaders = {
   "Content-Type": "application/json",
 };
 
-const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api";
+const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api/";
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ServiceabilityRow = { code: number; services: string[] };
@@ -18,7 +18,8 @@ function json(body: unknown, status = 200) {
 }
 
 async function fetchPincodeServices(token: string, service: ForwardService, pincode: string) {
-  const url = new URL("/v1/clients/serviceability/", SHADOWFAX_BASE_URL);
+  // Keep the /api/ base path when resolving the endpoint.
+  const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
 
