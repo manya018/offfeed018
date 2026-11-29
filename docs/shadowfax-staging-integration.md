@@ -18,16 +18,20 @@ Invoke the `shadowfax-staging` Edge Function with an authenticated Supabase sess
 ```json
 {
   "pickupPinCode": "248007",
-  "deliveryPinCode": "142027"
+  "deliveryPinCode": "142027",
+  "returnPinCode": "248007"
 }
 ```
 
-The function checks the two forward-logistics legs separately:
+Use the brand's actual return-to-seller PIN for `returnPinCode`; do not assume it is the pickup PIN unless the brand's return address is the same.
+
+The function checks all three forward-marketplace serviceability legs separately:
 
 - `seller_pickup` for the brand pickup PIN.
+- `seller_delivery` for the seller return / RTS destination PIN.
 - `customer_delivery` for the customer delivery PIN.
 
-It returns the exact service tiers reported by Shadowfax. It deliberately does not decide that a route is serviceable merely because a PIN appears in a response: Shadowfax configures Regular and Surface supply-chain tiers per client account. Confirm the account's tier with Shadowfax before enabling booking.
+It returns the exact service tiers reported by Shadowfax for each leg. It deliberately does not decide that a route is serviceable merely because a PIN appears in a response: Shadowfax configures Regular and Surface supply-chain tiers per client account. Confirm the account's tier with Shadowfax before enabling booking.
 
 ## Deployment note
 
@@ -35,4 +39,4 @@ Committing this function and registering it in `supabase/config.toml` does not d
 
 ## Not included yet
 
-This first safe step does not create shipments, generate AWBs, calculate shipping charges, or update customer orders. Those operations need the account's supply-chain tier and the exact order payload/return-address requirements confirmed before implementation.
+This staging-only step does not create shipments, generate AWBs, calculate shipping charges, or update customer orders. Those operations need the account's supply-chain tier and the exact order payload/return-address requirements confirmed before implementation.
