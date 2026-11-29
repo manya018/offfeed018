@@ -11,12 +11,13 @@ const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api";
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ServiceabilityRow = { code: number; services: string[] };
+type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-async function fetchPincodeServices(token: string, service: "seller_pickup" | "customer_delivery", pincode: string) {
+async function fetchPincodeServices(token: string, service: ForwardService, pincode: string) {
   const url = new URL("/v1/clients/serviceability/", SHADOWFAX_BASE_URL);
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
@@ -66,22 +67,27 @@ Deno.serve(async (request) => {
   const body = input as Record<string, unknown>;
   const pickupPinCode = typeof body.pickupPinCode === "string" ? body.pickupPinCode.trim() : "";
   const deliveryPinCode = typeof body.deliveryPinCode === "string" ? body.deliveryPinCode.trim() : "";
-  if (!PIN_CODE.test(pickupPinCode) || !PIN_CODE.test(deliveryPinCode)) {
-    return json({ error: "Enter valid six-digit pickup and delivery PIN codes." }, 400);
+  const returnPinCode = typeof body.returnPinCode === "string" ? body.returnPinCode.trim() : "";
+  if (!PIN_CODE.test(pickupPinCode) || !PIN_CODE.test(deliveryPinCode) || !PIN_CODE.test(returnPinCode)) {
+    return json({
+      error: "Enter valid six-digit pickup, delivery and seller return PIN codes.",
+    }, 400);
   }
 
   try {
-    const [pickupServices, deliveryServices] = await Promise.all([
+    const [pickupServices, returnServices, deliveryServices] = await Promise.all([
       fetchPincodeServices(shadowfaxToken, "seller_pickup", pickupPinCode),
+      fetchPincodeServices(shadowfaxToken, "seller_delivery", returnPinCode),
       fetchPincodeServices(shadowfaxToken, "customer_delivery", deliveryPinCode),
     ]);
 
-    // Shadowfax configures Regular vs Surface tiers per client account. Return the
-    // exact tiers so the app does not incorrectly treat any listed tier as usable.
+    // Shadowfax configures Regular vs Surface tiers per client account. Return
+    // all three marketplace legs without guessing which account tier is enabled.
     return json({
       provider: "shadowfax",
       environment: "staging",
       pickup: { pinCode: pickupPinCode, service: "seller_pickup", availableTiers: pickupServices },
+      sellerReturn: { pinCode: returnPinCode, service: "seller_delivery", availableTiers: returnServices },
       delivery: { pinCode: deliveryPinCode, service: "customer_delivery", availableTiers: deliveryServices },
       tierDecisionRequired: true,
       note: "Confirm whether this Shadowfax account is configured for Regular or Surface before treating the route as serviceable.",
