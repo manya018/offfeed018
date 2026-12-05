@@ -17,7 +17,7 @@ export type Database = {
       brand_applications: {
         Row: {
           audience: string[]
-          audience_categories: Json
+          audience_categories: NonNullable<Json>
           brand_description: string
           brand_name: string
           category: string
@@ -37,9 +37,10 @@ export type Database = {
           user_id: string
           website_url: string
         }
+        ComputedFields: never
         Insert: {
           audience?: string[]
-          audience_categories?: Json
+          audience_categories?: NonNullable<Json>
           brand_description: string
           brand_name: string
           category: string
@@ -61,7 +62,7 @@ export type Database = {
         }
         Update: {
           audience?: string[]
-          audience_categories?: Json
+          audience_categories?: NonNullable<Json>
           brand_description?: string
           brand_name?: string
           category?: string
@@ -94,7 +95,7 @@ export type Database = {
           customer_phone: string
           customer_user_id: string | null
           delivered_at: string | null
-          delivery_address: Json
+          delivery_address: NonNullable<Json>
           destination_pin_code: string
           dispatched_at: string | null
           estimated_delivery_end: string | null
@@ -113,6 +114,7 @@ export type Database = {
           unit_price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           brand_application_id: string
           brand_user_id: string
@@ -123,7 +125,7 @@ export type Database = {
           customer_phone?: string
           customer_user_id?: string | null
           delivered_at?: string | null
-          delivery_address?: Json
+          delivery_address?: NonNullable<Json>
           destination_pin_code: string
           dispatched_at?: string | null
           estimated_delivery_end?: string | null
@@ -152,7 +154,7 @@ export type Database = {
           customer_phone?: string
           customer_user_id?: string | null
           delivered_at?: string | null
-          delivery_address?: Json
+          delivery_address?: NonNullable<Json>
           destination_pin_code?: string
           dispatched_at?: string | null
           estimated_delivery_end?: string | null
@@ -190,7 +192,9 @@ export type Database = {
       }
       brand_products: {
         Row: {
+          ar_height_mm: number | null
           ar_image_path: string | null
+          ar_width_mm: number | null
           audience: string[]
           brand_application_id: string
           brand_approved: boolean
@@ -200,9 +204,9 @@ export type Database = {
           currency: string
           description: string
           id: string
-          in_stock: boolean
           image_path: string | null
           image_paths: string[]
+          in_stock: boolean
           price: number
           product_name: string
           product_url: string | null
@@ -214,8 +218,11 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          ar_height_mm?: number | null
           ar_image_path?: string | null
+          ar_width_mm?: number | null
           audience: string[]
           brand_application_id: string
           brand_approved?: boolean
@@ -225,9 +232,9 @@ export type Database = {
           currency?: string
           description: string
           id?: string
-          in_stock?: boolean
           image_path?: string | null
           image_paths?: string[]
+          in_stock?: boolean
           price: number
           product_name: string
           product_url?: string | null
@@ -240,7 +247,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          ar_height_mm?: number | null
           ar_image_path?: string | null
+          ar_width_mm?: number | null
           audience?: string[]
           brand_application_id?: string
           brand_approved?: boolean
@@ -250,9 +259,9 @@ export type Database = {
           currency?: string
           description?: string
           id?: string
-          in_stock?: boolean
           image_path?: string | null
           image_paths?: string[]
+          in_stock?: boolean
           price?: number
           product_name?: string
           product_url?: string | null
@@ -279,6 +288,7 @@ export type Database = {
           product_id: string
           sale_id: string
         }
+        ComputedFields: never
         Insert: {
           product_id: string
           sale_id: string
@@ -319,6 +329,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           brand_application_id: string
           created_at?: string
@@ -376,6 +387,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           brand_application_id: string
           gstin?: string | null
@@ -428,16 +440,17 @@ export type Database = {
           category: string
           created_at: string
           id: string
-          size_chart: Json
+          size_chart: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           brand_application_id: string
           category: string
           created_at?: string
           id?: string
-          size_chart: Json
+          size_chart: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
@@ -446,7 +459,7 @@ export type Database = {
           category?: string
           created_at?: string
           id?: string
-          size_chart?: Json
+          size_chart?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -475,6 +488,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           city: string
           created_at?: string
@@ -516,6 +530,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_type?: string
           created_at?: string
@@ -542,7 +557,7 @@ export type Database = {
         Row: {
           body: string
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           dedupe_key: string
           id: string
           notification_type: string
@@ -550,10 +565,11 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           dedupe_key: string
           id?: string
           notification_type: string
@@ -564,7 +580,7 @@ export type Database = {
         Update: {
           body?: string
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           dedupe_key?: string
           id?: string
           notification_type?: string
@@ -585,6 +601,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -615,6 +632,7 @@ export type Database = {
           item_type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -639,11 +657,12 @@ export type Database = {
           id: string
           order_id: string
           packing_note: string
-          photos: Json
+          photos: NonNullable<Json>
           status: string
           updated_at: string
           video_path: string
         }
+        ComputedFields: never
         Insert: {
           ai_report?: Json | null
           brand_user_id: string
@@ -651,7 +670,7 @@ export type Database = {
           id?: string
           order_id: string
           packing_note?: string
-          photos?: Json
+          photos?: NonNullable<Json>
           status?: string
           updated_at?: string
           video_path?: string
@@ -663,7 +682,7 @@ export type Database = {
           id?: string
           order_id?: string
           packing_note?: string
-          photos?: Json
+          photos?: NonNullable<Json>
           status?: string
           updated_at?: string
           video_path?: string
@@ -700,6 +719,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           brand_response?: string
           brand_user_id: string
@@ -760,12 +780,13 @@ export type Database = {
           id: string
           notes: string
           order_id: string
-          photos: Json
+          photos: NonNullable<Json>
           return_id: string
           status: string
           trust_score: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           ai_report?: Json | null
           created_at?: string
@@ -773,7 +794,7 @@ export type Database = {
           id?: string
           notes?: string
           order_id: string
-          photos?: Json
+          photos?: NonNullable<Json>
           return_id: string
           status?: string
           trust_score?: number
@@ -786,7 +807,7 @@ export type Database = {
           id?: string
           notes?: string
           order_id?: string
-          photos?: Json
+          photos?: NonNullable<Json>
           return_id?: string
           status?: string
           trust_score?: number
@@ -822,6 +843,7 @@ export type Database = {
           sent_at: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           claimed_at?: string | null
@@ -865,6 +887,7 @@ export type Database = {
           product_id: string
           visitor_id: string
         }
+        ComputedFields: never
         Insert: {
           campaign_id: string
           created_at?: string
@@ -904,6 +927,7 @@ export type Database = {
           position: number
           product_id: string
         }
+        ComputedFields: never
         Insert: {
           campaign_id: string
           position?: number
@@ -949,6 +973,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           admin_note?: string
           audience: string
@@ -1045,6 +1070,24 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      offfeed_assert_product_image_owner: {
+        Args: { p_path: string; p_user_id: string }
+        Returns: undefined
+      }
+      prepare_offfeed_razorpay_session: {
+        Args: {
+          p_customer_email: string
+          p_customer_name: string
+          p_customer_phone: string
+          p_delivery_address: Json
+          p_destination_pin_code: string
+          p_items: Json
+        }
+        Returns: {
+          amount_paise: number
+          session_id: string
+        }[]
       }
       request_offfeed_return: {
         Args: {
