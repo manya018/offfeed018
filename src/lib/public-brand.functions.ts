@@ -250,6 +250,7 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
         tags: row.tags,
         audience: row.audience,
         createdAt: row.created_at,
+        brand: { name: brand.brand_name, handle: brand.public_handle, category: brand.category },
       }))),
     };
   });
@@ -316,7 +317,7 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
       if (signedError) console.error("[OFFFEED Lens] Admin image signing failed:", signedError.message);
       for (const file of signedFiles ?? []) {
         if (file.path && file.signedUrl && !file.error) signedUrls.set(file.path, file.signedUrl);
-        else console.error("[OFFFEED Lens] Admin image signing failed for file:", file.path, file.error?.message ?? "No signed URL returned");
+        else console.error("[OFFFEED Lens] Admin image signing failed for file:", file.path, file.error ?? "No signed URL returned");
       }
     }
 

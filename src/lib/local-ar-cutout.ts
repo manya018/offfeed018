@@ -83,9 +83,9 @@ export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
     const pixelCount = 1024 * 1024;
     const tensorData = new Float32Array(pixelCount * 3);
     for (let i = 0; i < pixelCount; i++) {
-      tensorData[i] = pixels[i * 4] / 255 - 0.5;
-      tensorData[pixelCount + i] = pixels[i * 4 + 1] / 255 - 0.5;
-      tensorData[pixelCount * 2 + i] = pixels[i * 4 + 2] / 255 - 0.5;
+      tensorData[i] = (pixels[i * 4] ?? 0) / 255 - 0.5;
+      tensorData[pixelCount + i] = (pixels[i * 4 + 1] ?? 0) / 255 - 0.5;
+      tensorData[pixelCount * 2 + i] = (pixels[i * 4 + 2] ?? 0) / 255 - 0.5;
     }
 
     const result = await session.run({
@@ -109,7 +109,7 @@ export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
     if (!maskContext) throw new Error("Image processing is unavailable in this browser.");
     const maskImage = maskContext.createImageData(1024, 1024);
     for (let i = 0; i < pixelCount; i++) {
-      const alpha = Math.max(0, Math.min(255, Math.round(((mask[i] - min) / (max - min)) * 255)));
+      const alpha = Math.max(0, Math.min(255, Math.round((((mask[i] ?? min) - min) / (max - min)) * 255)));
       const at = i * 4;
       maskImage.data[at] = 255;
       maskImage.data[at + 1] = 255;

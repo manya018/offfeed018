@@ -7,12 +7,12 @@ import { removeBackgroundLocally } from "@/lib/local-ar-cutout";
 
 export const Route = createFileRoute("/ar")({
   validateSearch: (search: Record<string, unknown>) => ({
-    productName: typeof search.productName === "string" ? search.productName : undefined,
-    productCategory: typeof search.productCategory === "string" ? search.productCategory.slice(0, 80) : undefined,
-    imageUrl: typeof search.imageUrl === "string" && search.imageUrl.startsWith("https://") ? search.imageUrl : undefined,
-    arImageUrl: typeof search.arImageUrl === "string" && search.arImageUrl.startsWith("https://") ? search.arImageUrl : undefined,
-    arWidthMm: parsePositiveDimension(search.arWidthMm),
-    arHeightMm: parsePositiveDimension(search.arHeightMm),
+    productName: typeof search["productName"] === "string" ? search["productName"] : undefined,
+    productCategory: typeof search["productCategory"] === "string" ? search["productCategory"].slice(0, 80) : undefined,
+    imageUrl: typeof search["imageUrl"] === "string" && search["imageUrl"].startsWith("https://") ? search["imageUrl"] : undefined,
+    arImageUrl: typeof search["arImageUrl"] === "string" && search["arImageUrl"].startsWith("https://") ? search["arImageUrl"] : undefined,
+    arWidthMm: parsePositiveDimension(search["arWidthMm"]),
+    arHeightMm: parsePositiveDimension(search["arHeightMm"]),
   }),
   head: () => ({
     meta: [

@@ -11,8 +11,8 @@ const reviewInput = productInput.extend({
   body: z.string().trim().min(10).max(1500),
 });
 const publishableClient = () => {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env["SUPABASE_URL"];
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) throw new Error("Product reviews are not configured yet.");
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },

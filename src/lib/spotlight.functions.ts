@@ -294,7 +294,7 @@ export const getMySpotlightPerformance = createServerFn({ method: "GET" })
     const productIds = [...new Set((selectedProducts ?? []).map((item: any) => item.product_id))];
     const { data: productRows } = productIds.length
       ? await db.from("brand_products").select("id, product_name").in("id", productIds)
-      : { data: [], error: null };
+      : { data: [] };
     const productNames = new Map((productRows ?? []).map((item: any) => [item.id, item.product_name]));
 
     // Optional engagement table: the report still loads with zeros until its migration is applied.

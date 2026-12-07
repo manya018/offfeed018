@@ -41,10 +41,10 @@ function rowMetric(label: string): keyof Measurements | null {
 function parseChartMeasurement(value: string): { min: number; max: number } | null {
   const cleaned = value.replace(/,/g, "");
   const numbers = cleaned.match(/\d+(?:\.\d+)?/g)?.map(Number).filter(Number.isFinite) ?? [];
-  if (!numbers.length) return null;
-  const isRange = numbers.length >= 2 && /\d\s*[-–—]\s*\d/.test(cleaned);
   const first = numbers[0];
-  const second = isRange ? numbers[1] : first;
+  if (first === undefined) return null;
+  const isRange = numbers.length >= 2 && /\d\s*[-–—]\s*\d/.test(cleaned);
+  const second = isRange ? numbers[1] ?? first : first;
   return { min: Math.min(first, second), max: Math.max(first, second) };
 }
 
@@ -123,6 +123,7 @@ function recommendation(chart: SizeChart, measurements: Measurements, category: 
   const availableCandidates = candidates.filter((item) => item.available);
   const ranked = availableCandidates.length ? availableCandidates : candidates;
   const best = ranked[0];
+  if (!best) return null;
   const alternative = ranked.find((item) => item.size !== best.size) ?? null;
   const confidence = best.matched < 2 || best.score > 0.12 ? "Approximate" : best.score <= 0.035 ? "Strong" : "Good";
   const matchedLabels = metrics.filter((item) => item.rangeBySize.some(Boolean)).map((item) => item.row.label);
@@ -140,7 +141,7 @@ export function FindMySize({ chart, productName, category = "", availableSizes =
     const stored = readStored();
     setMeasurements(stored);
     void supabase.auth.getUser().then(({ data }) => {
-      const profile = data.user?.user_metadata?.offfeed_size_profile as Partial<Measurements> | undefined;
+      const profile = data.user?.user_metadata?.["offfeed_size_profile"] as Partial<Measurements> | undefined;
       if (profile) {
         const merged = { ...stored, ...profile };
         setMeasurements(merged);

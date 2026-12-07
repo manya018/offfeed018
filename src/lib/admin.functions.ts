@@ -5,7 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 const OWNER_EMAIL = "manyagupta018@gmail.com";
 
 function requireOwner(context: { claims: Record<string, unknown> }) {
-  const email = typeof context.claims.email === "string" ? context.claims.email.toLowerCase() : "";
+  const email = typeof context.claims["email"] === "string" ? context.claims["email"].toLowerCase() : "";
   if (email !== OWNER_EMAIL) {
     throw new Error("Forbidden: OFFFEED owner access is required.");
   }

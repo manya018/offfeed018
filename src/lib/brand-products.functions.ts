@@ -215,7 +215,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
       shippingProfile: safeShippingProfile,
       orders: safeOrderRows,
       sizeGuides: sizeGuides ?? [],
-      products: productRows.map((product) => ({ ...product, arImageUrl: imageUrls.get(product.ar_image_path ?? "") ?? null, size_chart_override: product.size_chart, size_chart: product.size_chart ?? sizeGuideByCategory.get(product.category) ?? null, imageUrl: product.image_path?.startsWith("https://") ? product.image_path : imageUrls.get(product.image_path ?? "") ?? null, imageUrls: (product.image_paths?.length ? product.image_paths : product.image_path ? [product.image_path] : []).map((path) => path.startsWith("https://") ? path : imageUrls.get(path)).filter((url): url is string => Boolean(url)) })),
+      products: productRows.map((product) => ({ ...product, arImageUrl: imageUrls.get(product.ar_image_path ?? "") ?? null, size_chart_override: product.size_chart, size_chart: product.size_chart ?? sizeGuideByCategory.get(product.category) ?? null, imageUrl: product.image_path?.startsWith("https://") ? product.image_path : imageUrls.get(product.image_path ?? "") ?? null, imageUrls: (product.image_paths?.length ? product.image_paths : product.image_path ? [product.image_path] : []).map((path: string) => path.startsWith("https://") ? path : imageUrls.get(path)).filter((url: string | null | undefined): url is string => Boolean(url)) })),
     };
   });
 
@@ -295,8 +295,8 @@ export const updateBrandOrderTracking = createServerFn({ method: "POST" })
       tracking_url: trackingUrl,
       estimated_delivery_start: data.estimatedDeliveryStart || null,
       estimated_delivery_end: data.estimatedDeliveryEnd || null,
-      dispatched_at: data.status === "shipped" ? now : undefined,
-      delivered_at: data.status === "delivered" ? now : undefined,
+      ...(data.status === "shipped" ? { dispatched_at: now } : {}),
+      ...(data.status === "delivered" ? { delivered_at: now } : {}),
     };
     // Tracking URLs are customer-facing links. Update them only through this
     // authenticated server function after courier-host validation; direct

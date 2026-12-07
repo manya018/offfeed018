@@ -129,8 +129,8 @@ export function PublicProductCard({ product, spotlightCampaignId }: { product: P
         <div className="mt-3 flex items-center gap-1">
           <Button variant="outline" size="sm" className="min-w-0 flex-1" disabled={product.inStock === false} onClick={() => {
             if (product.sizes.length > 0 || product.colors.length > 0) {
-              setSelectedSize(product.sizes.length === 1 ? product.sizes[0] : "");
-              setSelectedColor(product.colors.length === 1 ? product.colors[0] : "");
+              setSelectedSize(product.sizes.length === 1 ? product.sizes[0] ?? "" : "");
+              setSelectedColor(product.colors.length === 1 ? product.colors[0] ?? "" : "");
               setShowVariantPicker(true);
               return;
             }

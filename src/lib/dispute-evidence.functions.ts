@@ -113,17 +113,19 @@ function parseReport(raw: string): Omit<ForensicReport, "analyzed_at"> {
   const parsed = JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned) as Record<string, unknown>;
   const clamp = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 50);
   const list = (value: unknown) => (Array.isArray(value) ? value.map((item) => String(item).slice(0, 200)) : []);
-  const verdict = typeof parsed.verdict === "string" && ["clean", "suspicious", "likely_fraud"].includes(parsed.verdict)
-    ? (parsed.verdict as ForensicReport["verdict"])
-    : clamp(parsed.trust_score) >= 75 ? "clean" : clamp(parsed.trust_score) >= 40 ? "suspicious" : "likely_fraud";
+  const trustScore = clamp(parsed["trust_score"]);
+  const rawVerdict = parsed["verdict"];
+  const verdict = typeof rawVerdict === "string" && ["clean", "suspicious", "likely_fraud"].includes(rawVerdict)
+    ? (rawVerdict as ForensicReport["verdict"])
+    : trustScore >= 75 ? "clean" : trustScore >= 40 ? "suspicious" : "likely_fraud";
   return {
-    trust_score: clamp(parsed.trust_score),
+    trust_score: trustScore,
     verdict,
-    flags: list(parsed.flags),
-    manipulation_signals: list(parsed.manipulation_signals),
-    ai_generation_signals: list(parsed.ai_generation_signals),
-    mismatch_notes: list(parsed.mismatch_notes),
-    summary: typeof parsed.summary === "string" ? parsed.summary.slice(0, 800) : "No summary returned.",
+    flags: list(parsed["flags"]),
+    manipulation_signals: list(parsed["manipulation_signals"]),
+    ai_generation_signals: list(parsed["ai_generation_signals"]),
+    mismatch_notes: list(parsed["mismatch_notes"]),
+    summary: typeof parsed["summary"] === "string" ? parsed["summary"].slice(0, 800) : "No summary returned.",
   };
 }
 
@@ -152,7 +154,7 @@ async function analyzeImages(supabase: SupabaseClient<Database>, photoPaths: str
         },
         { role: "user", content },
       ],
-      temperature: 0,
+      temperature: 1,
       response_format: { type: "json_object" },
     });
     const text = completion.choices?.[0]?.message?.content ?? "";
@@ -388,7 +390,7 @@ export const getDisputeViewerData = createServerFn({ method: "POST" })
     const returnEvidenceResults = await Promise.all(
       returns.map((item) => context.supabase.from("return_evidence").select("id, return_id, photos, notes, status, trust_score, ai_report, created_at").eq("return_id", item.id).maybeSingle()),
     );
-    const returnEvidenceRows = returnEvidenceResults.map((result) => result.data).filter(Boolean);
+    const returnEvidenceRows = returnEvidenceResults.flatMap((result) => result.data ? [result.data] : []);
     const evidenceByReturn = new Map(returnEvidenceRows.map((evidence) => [evidence.return_id, evidence]));
 
     const paths: string[] = [];
