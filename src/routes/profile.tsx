@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LoaderCircle, Package, MapPin, UserRound, LogIn, ArrowRight, RefreshCw, Pencil, LogOut, Save, X } from "lucide-react";
+import { LoaderCircle, Package, MapPin, UserRound, LogIn, ArrowRight, RefreshCw, Pencil, LogOut, Save, X, ChevronDown, Check, CreditCard, Truck } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { EVIDENCE_BUCKET, submitReturnEvidence } from "@/lib/dispute-evidence.functions";
 
-type Order = { id: string; order_number: string; product_name: string; quantity: number; unit_price: number | string; status: string; created_at: string; estimated_delivery_start?: string | null; estimated_delivery_end?: string | null; tracking_url?: string | null };
+type Order = { id: string; order_number: string; product_name: string; quantity: number; unit_price: number | string; status: string; payment_status: string; created_at: string; estimated_delivery_start?: string | null; estimated_delivery_end?: string | null; tracking_provider?: string | null; tracking_number?: string | null; tracking_url?: string | null; dispatched_at?: string | null; delivered_at?: string | null };
 type Address = { id: string; label: string; line1: string; line2?: string | null; city: string; state: string; pin_code: string; landmark?: string | null; is_default: boolean };
 
 export const Route = createFileRoute("/profile")({
@@ -18,6 +18,7 @@ function ProfilePage() {
   const [accountLoading, setAccountLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; updated_at: string }>>([]);
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("size_fit");
@@ -135,7 +136,7 @@ function ProfilePage() {
       setProfilePhone(currentUser?.user_metadata?.phone || currentUser?.phone || "");
       if (currentUser) {
         const [orderResult, addressResult, returnResult] = await Promise.all([
-          client.from("brand_orders").select("id,order_number,product_name,quantity,unit_price,status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_url").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
+          client.from("brand_orders").select("id,order_number,product_name,quantity,unit_price,status,payment_status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_provider,tracking_number,tracking_url,dispatched_at,delivered_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
           client.from("customer_addresses").select("id,label,line1,line2,city,state,pin_code,landmark,is_default").eq("user_id", currentUser.id).order("is_default", { ascending: false }).order("created_at", { ascending: false }),
           client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
         ]);
@@ -315,8 +316,29 @@ function ProfilePage() {
         </div>}
 
         {activeTab==="orders" && <section><div className="flex items-end justify-between gap-3"><div><h2 className="font-display text-3xl">My Orders</h2><p className="mt-1 text-sm text-muted-foreground">Track purchases made with your account.</p></div><span className="text-sm text-muted-foreground">{orders.length} items</span></div>
-          {accountLoading ? <Loading/> : !user ? <Empty title="Sign in to view your orders" body="Your account orders will appear here after you sign in."/> : orders.length===0 ? <Empty title="No orders yet" body="When you place an order on OFFFEED, its status and delivery updates will appear here." action={<Button asChild><Link to="/discover">Discover brands</Link></Button>}/> : <div className="mt-5 space-y-3">{orders.map((order)=><article key={order.id} className="rounded-xl border border-border bg-card p-5"><div className="flex flex-wrap justify-between gap-3"><div><p className="text-xs text-muted-foreground">Order {order.order_number}</p><h3 className="mt-1 font-medium">{order.product_name} × {order.quantity}</h3><p className="mt-1 text-sm text-muted-foreground">Placed {new Date(order.created_at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</p></div><div className="text-right"><p className="font-medium">₹{(Number(order.unit_price)*order.quantity).toLocaleString("en-IN")}</p><span className="mt-2 inline-block rounded-full bg-secondary px-3 py-1 text-xs capitalize">{order.status.replaceAll("_"," ")}</span></div></div>{(order.estimated_delivery_start || order.estimated_delivery_end) && <p className="mt-3 text-sm text-muted-foreground">Estimated delivery: {order.estimated_delivery_start ? new Date(order.estimated_delivery_start).toLocaleDateString("en-IN") : "—"} – {order.estimated_delivery_end ? new Date(order.estimated_delivery_end).toLocaleDateString("en-IN") : "—"}</p>}{order.tracking_url && <a className="mt-3 inline-block text-sm underline underline-offset-4" href={order.tracking_url} target="_blank" rel="noreferrer">Track shipment</a>}
-          {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {request.reason.replaceAll("_", " ")}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
+          {accountLoading ? <Loading/> : !user ? <Empty title="Sign in to view your orders" body="Your account orders will appear here after you sign in."/> : orders.length===0 ? <Empty title="No orders yet" body="When you place an order on OFFFEED, its status and delivery updates will appear here." action={<Button asChild><Link to="/discover">Discover brands</Link></Button>}/> : <div className="mt-5 space-y-3">{orders.map((order)=><article key={order.id} className="rounded-xl border border-border bg-card p-5">
+            <button type="button" onClick={() => setExpandedOrderId((current) => current === order.id ? null : order.id)} aria-expanded={expandedOrderId === order.id} className="w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span className="flex flex-wrap items-center justify-between gap-3">
+                <span><span className="block text-xs text-muted-foreground">Order {order.order_number}</span><span className="mt-1 block font-medium">{order.product_name} × {order.quantity}</span><span className="mt-1 block text-sm text-muted-foreground">Placed {formatOrderDate(order.created_at)}</span></span>
+                <span className="flex items-center gap-3"><span className="text-right"><span className="block font-medium">₹{(Number(order.unit_price)*order.quantity).toLocaleString("en-IN")}</span><span className="mt-2 inline-block rounded-full bg-secondary px-3 py-1 text-xs capitalize">{order.status.replaceAll("_"," ")}</span></span><ChevronDown className={`size-4 transition-transform ${expandedOrderId === order.id ? "rotate-180" : ""}`}/></span>
+              </span>
+              <span className="mt-3 block text-xs text-primary">{expandedOrderId === order.id ? "Hide order details" : "View order progress, tracking and delivery estimate"}</span>
+            </button>
+            {expandedOrderId === order.id && <div className="mt-5 border-t border-border pt-5">
+              <div className="flex items-center gap-2 rounded-lg bg-secondary/60 p-3 text-sm"><CreditCard className="size-4"/><span>Payment: <strong className="capitalize">{order.payment_status.replaceAll("_"," ")}</strong></span></div>
+              <OrderTimeline order={order}/>
+              <div className="mt-5 rounded-xl border border-border p-4">
+                <h4 className="font-medium">Delivery</h4>
+                {(order.estimated_delivery_start || order.estimated_delivery_end)
+                  ? <p className="mt-2 text-sm text-muted-foreground">Estimated delivery: {order.estimated_delivery_start ? formatOrderDate(order.estimated_delivery_start) : "—"}{order.estimated_delivery_end && order.estimated_delivery_end !== order.estimated_delivery_start ? ` – ${formatOrderDate(order.estimated_delivery_end)}` : ""}</p>
+                  : <p className="mt-2 text-sm text-muted-foreground">The brand hasn’t added an estimated delivery date yet.</p>}
+                {(order.tracking_provider || order.tracking_number) && <p className="mt-2 text-sm text-muted-foreground">{[order.tracking_provider, order.tracking_number && `Tracking number: ${order.tracking_number}`].filter(Boolean).join(" · ")}</p>}
+                {order.tracking_url
+                  ? <a className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary underline underline-offset-4" href={order.tracking_url} target="_blank" rel="noreferrer"><Truck className="size-4"/>Track with courier</a>
+                  : <p className="mt-2 text-sm text-muted-foreground">Courier tracking will appear here after dispatch.</p>}
+              </div>
+            </div>}
+            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {request.reason.replaceAll("_", " ")}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
           {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();
@@ -409,5 +431,42 @@ function ProfilePage() {
     </div>
   </main>;
 }
+function formatOrderDate(value: string) {
+  return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function OrderTimeline({ order }: { order: Order }) {
+  const stages = [
+    { label: "Order placed", at: order.created_at },
+    { label: "Confirmed", at: null },
+    { label: "Being prepared", at: null },
+    { label: "Dispatched", at: order.dispatched_at },
+    { label: "On the way", at: null },
+    { label: "Delivered", at: order.delivered_at },
+  ];
+  const stageByStatus: Record<string, number> = {
+    pending: 0, confirmed: 1, processing: 2, shipped: 3, out_for_delivery: 4, delivered: 5,
+  };
+  const currentStage = stageByStatus[order.status] ?? 0;
+  const cancelled = order.status === "cancelled";
+
+  return <section className="mt-5">
+    <div className="flex items-center justify-between gap-3"><h4 className="font-medium">Order progress</h4><span className="text-xs capitalize text-muted-foreground">{cancelled ? "Cancelled" : order.status.replaceAll("_", " ")}</span></div>
+    {cancelled ? <p className="mt-3 rounded-lg bg-secondary p-3 text-sm">This order was cancelled. Contact OFFFEED support if you need help.</p> : <ol className="mt-4 space-y-0">
+      {stages.map((stage, index) => {
+        const complete = index <= currentStage;
+        const current = index === currentStage;
+        return <li key={stage.label} className="flex gap-3">
+          <span className="flex w-5 shrink-0 flex-col items-center">
+            <span className={`grid size-5 place-items-center rounded-full ${complete ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground"}`}>{complete ? <Check className="size-3"/> : <span className="size-1.5 rounded-full bg-current"/>}</span>
+            {index < stages.length - 1 && <span className={`my-1 min-h-7 w-px flex-1 ${index < currentStage ? "bg-primary" : "bg-border"}`}/>}
+          </span>
+          <span className={`pb-4 text-sm ${current ? "font-medium" : complete ? "" : "text-muted-foreground"}`}>{stage.label}{stage.at && complete && <span className="ml-2 text-xs font-normal text-muted-foreground">{formatOrderDate(stage.at)}</span>}{current && order.status === "pending" && <span className="mt-1 block text-xs font-normal text-muted-foreground">Waiting for the brand to confirm</span>}</span>
+        </li>;
+      })}
+    </ol>}
+  </section>;
+}
+
 function Loading() { return <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/> Loading…</div>; }
 function Empty({title,body,action}:{title:string;body:string;action?:ReactNode}) { return <div className="mt-5 rounded-2xl border border-dashed border-border px-6 py-12 text-center"><h3 className="font-display text-2xl">{title}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{body}</p>{action && <div className="mt-5">{action}</div>}</div>; }
