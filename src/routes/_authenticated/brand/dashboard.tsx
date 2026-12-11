@@ -88,8 +88,9 @@ const parseList = (value: string) => value.split(",").map((item) => item.trim().
 const formatSizeChart = (chart: { columns: string[]; rows: Array<{ label: string; values: string[] }>; unit?: string } | null) => chart ? ["Measurement | " + chart.columns.join(" | "), ...chart.rows.map((row) => row.label + " | " + row.values.join(" | "))].join("\n") : "";
 const parseSizeChart = (value: string, unit: string) => {
   const lines = value.split("\n").map((line) => line.split("|").map((cell) => cell.trim())).filter((cells) => cells.some(Boolean));
-  if (lines.length < 2 || lines[0].length < 2 || lines[0][0].toLowerCase() !== "measurement") return null;
-  const columns = lines[0].slice(1);
+  const header = lines[0];
+  if (lines.length < 2 || !header || header.length < 2 || header[0]?.toLowerCase() !== "measurement") return null;
+  const columns = header.slice(1);
   if (columns.some((column) => !column)) return null;
   const rows = lines.slice(1).map((cells) => ({ label: cells[0] ?? "", values: cells.slice(1) }));
   if (rows.some((row) => !row.label || row.values.length !== columns.length || row.values.some((value) => !value))) return null;
@@ -99,8 +100,9 @@ const parseSizeChart = (value: string, unit: string) => {
 const parseEditableSizeChart = (value: string) => {
   // Keep rows whose cells are intentionally empty (for example, a newly added row).
   const lines = value.split("\n").filter((line) => line.trim().length > 0).map((line) => line.split("|").map((cell) => cell.trim()));
-  const hasHeader = lines[0]?.[0]?.toLowerCase() === "measurement";
-  const columns = (hasHeader ? lines[0].slice(1) : ["XS", "S", "M", "L"]).map((cell) => cell || "");
+  const header = lines[0];
+  const hasHeader = header?.[0]?.toLowerCase() === "measurement";
+  const columns = (hasHeader && header ? header.slice(1) : ["XS", "S", "M", "L"]).map((cell) => cell || "");
   const rows = (hasHeader ? lines.slice(1) : [["Bust (cm)", "81", "86", "91", "96"]]).map((cells) => ({
     label: cells[0] ?? "",
     values: Array.from({ length: columns.length }, (_, index) => cells[index + 1] ?? ""),
@@ -501,7 +503,7 @@ function BrandDashboard() {
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["brand-workspace"] });
     setMode(null);
-    setDraft({ ...blankProduct, department: supportedAudience.length === 1 && supportedAudience[0] === "home" ? "Home & Living" : "Clothing", category: supportedAudience.length === 1 && supportedAudience[0] === "home" ? categoryOptions["Home & Living"][0] : "Tops", audience: supportedAudience.length ? [supportedAudience[0]] : ["her"] });
+    setDraft({ ...blankProduct, department: supportedAudience.length === 1 && supportedAudience[0] === "home" ? "Home & Living" : "Clothing", category: supportedAudience.length === 1 && supportedAudience[0] === "home" ? categoryOptions["Home & Living"][0] ?? "Other Home & Living" : "Tops", audience: [supportedAudience[0] ?? "her"] });
     imagePreviews.forEach((preview) => URL.revokeObjectURL(preview));
     setImages([]);
     setImagePreviews([]);
@@ -674,7 +676,8 @@ function BrandDashboard() {
     event.target.value = "";
   };
   const removeProductImage = (index: number) => {
-    URL.revokeObjectURL(imagePreviews[index]);
+    const preview = imagePreviews[index];
+    if (preview) URL.revokeObjectURL(preview);
     setImages((current) => current.filter((_, itemIndex) => itemIndex !== index));
     setImagePreviews((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
@@ -700,6 +703,7 @@ function BrandDashboard() {
         uploadedPaths.push(path);
       }
       const path = uploadedPaths[0];
+      if (!path) throw new Error("A product photo couldn't be uploaded. Please try again.");
       const savedProduct = await createBrandProduct({ data: {
         name: draft.name,
         description: draft.listingType === "bundle" ? `${draft.description.trim()}\n\nIncluded in this look:\n${draft.bundleItems.split(",").map((item) => item.trim()).filter(Boolean).join("\n")}` : draft.description,
@@ -783,7 +787,7 @@ function BrandDashboard() {
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-end justify-between gap-5 border-b border-border/70 pb-7">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">OFFFEED · BRAND STUDIO</p><h1 className="mt-3 font-display text-5xl">{application.brand_name}</h1><p className="mt-2 text-sm text-muted-foreground">A considered space for your products to find their people.</p><div className="mt-4 flex flex-wrap gap-2">{supportedAudience.map((item) => <Badge key={item} variant="secondary">{item === "her" ? "Her space" : item === "him" ? "Him space" : "LIVING"}</Badge>)}</div></div>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/brand/sales"><Tag className="size-4"/>Create a Sale</Link></Button>{application.public_handle && <Button variant="ghost" asChild><a href={`/brand/${encodeURIComponent(application.public_handle)}`} target="_blank" rel="noreferrer"><ExternalLink/>Preview storefront</a></Button>}<Button variant="outline" onClick={() => { setDraft({ ...blankProduct, department: supportedAudience.length === 1 && supportedAudience[0] === "home" ? "Home & Living" : "Clothing", category: supportedAudience.length === 1 && supportedAudience[0] === "home" ? categoryOptions["Home & Living"][0] : "Tops", audience: supportedAudience.length ? supportedAudience : ["her"] }); setMode("manual"); }}><Plus/>Add product</Button><Button onClick={() => { setMode("import"); setImported([]); setError(""); }}><ArrowDownToLine/>Import from Shopify</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/brand/sales"><Tag className="size-4"/>Create a Sale</Link></Button>{application.public_handle && <Button variant="ghost" asChild><a href={`/brand/${encodeURIComponent(application.public_handle)}`} target="_blank" rel="noreferrer"><ExternalLink/>Preview storefront</a></Button>}<Button variant="outline" onClick={() => { setDraft({ ...blankProduct, department: supportedAudience.length === 1 && supportedAudience[0] === "home" ? "Home & Living" : "Clothing", category: supportedAudience.length === 1 && supportedAudience[0] === "home" ? categoryOptions["Home & Living"][0] ?? "Other Home & Living" : "Tops", audience: supportedAudience.length ? supportedAudience : ["her"] }); setMode("manual"); }}><Plus/>Add product</Button><Button onClick={() => { setMode("import"); setImported([]); setError(""); }}><ArrowDownToLine/>Import from Shopify</Button></div>
       </div>
 
       <div className="grid gap-5 border-b border-border/70 py-6 sm:grid-cols-3">
@@ -798,7 +802,7 @@ function BrandDashboard() {
       <section className="border-b border-border/70 py-7" aria-labelledby="brand-size-guides-heading">
         <div className="max-w-3xl"><p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary">REUSABLE SIZE GUIDES</p><h2 id="brand-size-guides-heading" className="mt-2 font-display text-3xl">Set it once. Use it across products.</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Create one default chart for each category. New products and existing products without a custom chart will use it automatically. Product-specific overrides stay separate.</p></div>
         <form onSubmit={(event) => void saveCategoryGuide(event)} className="mt-5 max-w-3xl rounded-xl border border-border/80 p-4 sm:p-5">
-          <div className="grid gap-4 sm:grid-cols-2"><div><Label htmlFor="brand-guide-category">Category</Label><select id="brand-guide-category" value={guideCategory} onChange={(event) => { const next = event.target.value; setGuideCategory(next); const existing = sizeGuides.find((guide: any) => guide.category === next); setGuideText(existing ? formatSizeChart(existing.size_chart) : "Measurement | XS | S | M | L\nBust (cm) | 81 | 86 | 91 | 96"); setGuideUnit(existing?.size_chart?.unit ?? "cm"); }} className={fieldClass}>{Object.entries(categoryOptions).flatMap(([department, categories]) => categories.map((category) => <option key={category} value={department + " / " + category}>{department} · {category}</option>))}</select></div><div><Label htmlFor="brand-guide-unit">Measurement unit</Label><Input id="brand-guide-unit" value={guideUnit} onChange={(event) => setGuideUnit(event.target.value)} placeholder="cm, in, mm, UK/EU" className={fieldClass}/></div></div>
+          <div className="grid gap-4 sm:grid-cols-2"><div><Label htmlFor="brand-guide-category">Category</Label><select id="brand-guide-category" value={guideCategory} onChange={(event) => { const next = event.target.value; setGuideCategory(next); const existing = sizeGuides.find((guide: any) => guide.category === next); const chart = existing?.size_chart as { columns: string[]; rows: Array<{ label: string; values: string[] }>; unit?: string } | null | undefined; setGuideText(existing ? formatSizeChart(chart ?? null) : "Measurement | XS | S | M | L\nBust (cm) | 81 | 86 | 91 | 96"); setGuideUnit(chart?.unit ?? "cm"); }} className={fieldClass}>{Object.entries(categoryOptions).flatMap(([department, categories]) => categories.map((category) => <option key={category} value={department + " / " + category}>{department} · {category}</option>))}</select></div><div><Label htmlFor="brand-guide-unit">Measurement unit</Label><Input id="brand-guide-unit" value={guideUnit} onChange={(event) => setGuideUnit(event.target.value)} placeholder="cm, in, mm, UK/EU" className={fieldClass}/></div></div>
           <div className="mt-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <Label>Size guide table</Label>
@@ -918,7 +922,7 @@ function BrandDashboard() {
               <div className="sm:col-span-2"><Label htmlFor="product-name">Product name</Label><Input id="product-name" value={draft.name} onChange={(event) => updateDraft("name", event.target.value)} maxLength={160} required className={fieldClass}/></div>
               <div className="sm:col-span-2"><Label htmlFor="product-description">Description</Label><Textarea id="product-description" value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} maxLength={2000} minLength={10} required className="mt-2 min-h-28 rounded-lg border-border/80 bg-card px-3 py-3"/></div>
               {draft.listingType === "bundle" && <div className="sm:col-span-2"><Label htmlFor="bundle-items">Pieces included in this look</Label><Textarea id="bundle-items" value={draft.bundleItems} onChange={(event) => setDraft((current) => ({ ...current, bundleItems: event.target.value }))} placeholder="Blazer, trousers, shirt, belt — list included pieces separated by commas" required minLength={2} className="mt-2 min-h-24 rounded-lg border-border/80 bg-card px-3 py-3"/><p className="mt-2 text-xs text-muted-foreground">Be clear about exactly what the bundle price includes.</p></div>}
-              <div><Label htmlFor="product-department">Product department</Label><select id="product-department" value={draft.department} onChange={(event) => { const department = event.target.value as ProductDepartment; setDraft((current) => ({ ...current, department, category: department === "Home & Living" ? (homeProductCategories[0] ?? "Other Home & Living") : categoryOptions[department][0], audience: department === "Home & Living" ? ["home"] : current.audience.includes("home") ? [supportedAudience.find((item) => item !== "home") ?? "her"] : current.audience, sizes: department === "Clothing" ? "XS, S, M, L, XL" : "" })); }} className={fieldClass}><option value="Clothing">Clothing</option><option value="Jewellery">Jewellery</option><option value="Accessories">Accessories & Bags</option><option value="Footwear">Footwear</option>{supportedAudience.includes("home") && <option value="Home & Living">Home & Living</option>}<option value="Mixed look">Mixed look / outfit bundle</option></select><p className="mt-2 text-xs text-muted-foreground">Choose the department for this listing. You can create other listings in other departments too.</p></div>
+              <div><Label htmlFor="product-department">Product department</Label><select id="product-department" value={draft.department} onChange={(event) => { const department = event.target.value as ProductDepartment; setDraft((current) => { const audience: DraftProduct["audience"] = department === "Home & Living" ? ["home"] : current.audience.includes("home") ? [supportedAudience.find((item) => item !== "home") ?? "her"] : current.audience; return { ...current, department, category: department === "Home & Living" ? (homeProductCategories[0] ?? "Other Home & Living") : categoryOptions[department]?.[0] ?? categoryOptions.Clothing[0] ?? "Tops", audience, sizes: department === "Clothing" ? "XS, S, M, L, XL" : "" }; }); }} className={fieldClass}><option value="Clothing">Clothing</option><option value="Jewellery">Jewellery</option><option value="Accessories">Accessories & Bags</option><option value="Footwear">Footwear</option>{supportedAudience.includes("home") && <option value="Home & Living">Home & Living</option>}<option value="Mixed look">Mixed look / outfit bundle</option></select><p className="mt-2 text-xs text-muted-foreground">Choose the department for this listing. You can create other listings in other departments too.</p></div>
               <div><Label htmlFor="product-category">Specific category</Label><select id="product-category" value={draft.category} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value, sizes: current.department === "Jewellery" && event.target.value === "Rings" ? current.sizes : current.department === "Clothing" ? current.sizes : "" }))} className={fieldClass} required>{(draft.department === "Home & Living" ? homeProductCategories : categoryOptions[draft.department].filter((category) => draft.audience.includes("her") && draft.audience.includes("him") || (draft.audience[0] === "her" ? !himOnlyCategories.has(category) : !herOnlyCategories.has(category)))).map((category) => <option key={category} value={category}>{category}</option>)}</select></div>
               <div><Label htmlFor="product-aesthetic">Style / aesthetic</Label><select id="product-aesthetic" value={draft.aesthetic} onChange={(event) => updateDraft("aesthetic", event.target.value)} className={fieldClass}>{aestheticOptions.map((aesthetic) => <option key={aesthetic} value={aesthetic}>{aesthetic}</option>)}</select><p className="mt-2 text-xs text-muted-foreground">Choose the vibe shoppers should associate with this listing. It will be saved as a product tag.</p></div>
               <div><Label htmlFor="product-price">Price (₹)</Label><Input id="product-price" type="number" min="1" step="0.01" value={draft.price} onChange={(event) => updateDraft("price", event.target.value)} required className={fieldClass}/><p className="mt-2 text-xs text-muted-foreground">At ₹{Number(draft.price || 0).toLocaleString("en-IN")}, you receive ₹{(Number(draft.price || 0) * (1 - commission)).toLocaleString("en-IN", { maximumFractionDigits: 2 })} after OFFFEED’s 18% fee.</p></div>
