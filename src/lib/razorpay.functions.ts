@@ -5,6 +5,7 @@ const checkoutSchema = z.object({
   customerName: z.string().trim().min(2).max(160),
   customerEmail: z.string().trim().email().max(254),
   customerPhone: z.string().trim().min(7).max(30),
+  authAccessToken: z.string().min(1).max(8192).nullable().optional(),
   address: z.object({
     line1: z.string().trim().min(4).max(220),
     line2: z.string().trim().max(220).optional().default(""),
@@ -31,6 +32,20 @@ export type OfffeedCheckoutResult = {
 };
 type PaymentSessionRow = { session_id: string; amount_paise: number };
 type FinalizedOrderRow = OfffeedCheckoutResult & { newly_created: boolean };
+
+async function resolveCustomerUserId(accessToken?: string | null): Promise<string | null> {
+  if (!accessToken) return null;
+  const url = process.env["SUPABASE_URL"];
+  const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !publishableKey) throw new Error("Checkout is temporarily unavailable. Please try again later.");
+  const response = await fetch(`${url.replace(/\/$/, "")}/auth/v1/user`, {
+    headers: { apikey: publishableKey, Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) throw new Error("Your sign-in session expired. Please sign in again before checkout.");
+  const user = await response.json().catch(() => null) as { id?: unknown } | null;
+  if (!user || typeof user.id !== "string") throw new Error("Your sign-in session could not be verified. Please sign in again.");
+  return user.id;
+}
 
 function getRazorpayConfig() {
   const keyId = process.env["RAZORPAY_KEY_ID"];
@@ -89,7 +104,9 @@ export const createOfffeedRazorpayOrder = createServerFn({ method: "POST" })
   .inputValidator((input) => checkoutSchema.parse(input))
   .handler(async ({ data }) => {
     const { keyId } = getRazorpayConfig();
+    const customerUserId = await resolveCustomerUserId(data.authAccessToken);
     const prepared = await callAdminRpc<PaymentSessionRow[]>("prepare_offfeed_razorpay_session", {
+      p_customer_user_id: customerUserId,
       p_customer_name: data.customerName,
       p_customer_email: data.customerEmail,
       p_customer_phone: data.customerPhone,

@@ -1083,6 +1083,7 @@ export type Database = {
           p_delivery_address: Json
           p_destination_pin_code: string
           p_items: Json
+          p_customer_user_id: string | null
         }
         Returns: {
           amount_paise: number
