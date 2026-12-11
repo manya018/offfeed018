@@ -210,8 +210,11 @@ function CheckoutPage() {
     setLoading(true);
     let paymentWindowOpened = false;
     try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
       const checkout = await createOfffeedRazorpayOrder({
         data: {
+          authAccessToken: session?.access_token ?? null,
           customerName: form.customerName,
           customerEmail: form.customerEmail,
           customerPhone: form.customerPhone,
