@@ -127,7 +127,10 @@ async function quoteShadowfaxShipping(items: Array<{ productId: string; quantity
       throw new Error("A brand's separate return address needs a return PIN code before this route can be checked.");
     }
     const returnPinCode = profile.return_pin_code ?? profile.origin_pin_code;
-    const weightGrams = Math.min(30_000, Number(profile.parcel_weight_grams ?? 500) * quantity);
+    const weightGrams = Number(profile.parcel_weight_grams ?? 500) * quantity;
+    if (!Number.isFinite(weightGrams) || weightGrams <= 0 || weightGrams > 30_000) {
+      throw new Error("A brand parcel exceeds Shadowfax's 30 kg quoting limit. Contact OFFFEED support for this order.");
+    }
     const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/functions/v1/shadowfax-staging`, {
       method: "POST",
       headers: {
