@@ -197,7 +197,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
     if (signedError) throw new Error("Product images couldn't be loaded.");
     const imageUrls = new Map((signedFiles ?? []).map((file) => [file.path, file.signedUrl]));
     const { data: shippingProfile, error: shippingError } = application.status === "approved"
-      ? await context.supabase.from("brand_shipping_profiles").select("origin_pin_code, processing_days_min, processing_days_max, shipping_note, pickup_contact_name, pickup_phone, pickup_address, return_address, gstin, parcel_weight_grams, parcel_length_cm, parcel_width_cm, parcel_height_cm").eq("brand_application_id", application.id).maybeSingle()
+      ? await context.supabase.from("brand_shipping_profiles").select("origin_pin_code, return_pin_code, processing_days_min, processing_days_max, shipping_note, pickup_contact_name, pickup_phone, pickup_address, return_address, gstin, parcel_weight_grams, parcel_length_cm, parcel_width_cm, parcel_height_cm").eq("brand_application_id", application.id).maybeSingle()
       : { data: null, error: null };
     // A pending migration must not prevent the rest of the brand dashboard from loading.
     const safeShippingProfile = shippingError ? null : shippingProfile;
@@ -223,6 +223,7 @@ export const saveBrandShippingProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({
     originPinCode: z.string().trim().regex(/^[1-9][0-9]{5}$/, "Enter a valid 6-digit Indian PIN code."),
+    returnPinCode: z.string().trim().regex(/^[1-9][0-9]{5}$/, "Enter a valid 6-digit return PIN code."),
     processingDaysMin: z.number().int().min(0).max(30),
     processingDaysMax: z.number().int().min(0).max(45),
     shippingNote: z.string().trim().max(500),
@@ -245,6 +246,7 @@ export const saveBrandShippingProfile = createServerFn({ method: "POST" })
       brand_application_id: application.id,
       user_id: context.userId,
       origin_pin_code: data.originPinCode,
+      return_pin_code: data.returnPinCode,
       processing_days_min: data.processingDaysMin,
       processing_days_max: data.processingDaysMax,
       shipping_note: data.shippingNote,
@@ -258,7 +260,7 @@ export const saveBrandShippingProfile = createServerFn({ method: "POST" })
       parcel_width_cm: data.parcelWidthCm,
       parcel_height_cm: data.parcelHeightCm,
     }, { onConflict: "brand_application_id" })
-      .select("origin_pin_code, processing_days_min, processing_days_max, shipping_note, pickup_contact_name, pickup_phone, pickup_address, return_address, gstin, parcel_weight_grams, parcel_length_cm, parcel_width_cm, parcel_height_cm")
+      .select("origin_pin_code, return_pin_code, processing_days_min, processing_days_max, shipping_note, pickup_contact_name, pickup_phone, pickup_address, return_address, gstin, parcel_weight_grams, parcel_length_cm, parcel_width_cm, parcel_height_cm")
       .single();
     if (error || !profile) throw new Error("Your shipping settings couldn't be saved. Please try again.");
     return profile;
