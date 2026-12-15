@@ -102,6 +102,10 @@ export type Database = {
           estimated_delivery_start: string | null
           id: string
           order_number: string
+          payment_id: string | null
+          payment_order_id: string | null
+          payment_provider: string
+          payment_status: string
           product_id: string | null
           product_name: string
           quantity: number
@@ -132,6 +136,10 @@ export type Database = {
           estimated_delivery_start?: string | null
           id?: string
           order_number: string
+          payment_id?: string | null
+          payment_order_id?: string | null
+          payment_provider?: string
+          payment_status?: string
           product_id?: string | null
           product_name: string
           quantity?: number
@@ -161,6 +169,10 @@ export type Database = {
           estimated_delivery_start?: string | null
           id?: string
           order_number?: string
+          payment_id?: string | null
+          payment_order_id?: string | null
+          payment_provider?: string
+          payment_status?: string
           product_id?: string | null
           product_name?: string
           quantity?: number
@@ -697,6 +709,67 @@ export type Database = {
           },
         ]
       }
+      offfeed_payment_sessions: {
+        Row: {
+          amount_paise: number
+          created_at: string
+          currency: string
+          customer_email: string
+          customer_name: string
+          customer_phone: string
+          customer_user_id: string | null
+          delivery_address: NonNullable<Json>
+          destination_pin_code: string
+          expires_at: string
+          id: string
+          items: NonNullable<Json>
+          order_ids: string[]
+          paid_at: string | null
+          razorpay_order_id: string | null
+          razorpay_payment_id: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_paise: number
+          created_at?: string
+          currency?: string
+          customer_email: string
+          customer_name: string
+          customer_phone: string
+          customer_user_id?: string | null
+          delivery_address: NonNullable<Json>
+          destination_pin_code: string
+          expires_at?: string
+          id?: string
+          items: NonNullable<Json>
+          order_ids?: string[]
+          paid_at?: string | null
+          razorpay_order_id?: string | null
+          razorpay_payment_id?: string | null
+          status?: string
+        }
+        Update: {
+          amount_paise?: number
+          created_at?: string
+          currency?: string
+          customer_email?: string
+          customer_name?: string
+          customer_phone?: string
+          customer_user_id?: string | null
+          delivery_address?: NonNullable<Json>
+          destination_pin_code?: string
+          expires_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          order_ids?: string[]
+          paid_at?: string | null
+          razorpay_order_id?: string | null
+          razorpay_payment_id?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       order_returns: {
         Row: {
           brand_response: string
@@ -1023,6 +1096,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      attach_offfeed_razorpay_order: {
+        Args: { p_razorpay_order_id: string; p_session_id: string }
+        Returns: undefined
+      }
       claim_due_sale_notification_jobs: {
         Args: { p_limit?: number }
         Returns: {
@@ -1043,6 +1120,22 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      complete_offfeed_razorpay_session: {
+        Args: {
+          p_razorpay_order_id: string
+          p_razorpay_payment_id: string
+          p_session_id: string
+        }
+        Returns: {
+          brand_name: string
+          line_total: number
+          newly_created: boolean
+          order_id: string
+          order_number: string
+          product_name: string
+          quantity: number
+        }[]
       }
       create_offfeed_cod_orders: {
         Args: {
@@ -1075,21 +1168,36 @@ export type Database = {
         Args: { p_path: string; p_user_id: string }
         Returns: undefined
       }
-      prepare_offfeed_razorpay_session: {
-        Args: {
-          p_customer_email: string
-          p_customer_name: string
-          p_customer_phone: string
-          p_delivery_address: Json
-          p_destination_pin_code: string
-          p_items: Json
-          p_customer_user_id: string | null
-        }
-        Returns: {
-          amount_paise: number
-          session_id: string
-        }[]
-      }
+      prepare_offfeed_razorpay_session:
+        | {
+            Args: {
+              p_customer_email: string
+              p_customer_name: string
+              p_customer_phone: string
+              p_delivery_address: Json
+              p_destination_pin_code: string
+              p_items: Json
+            }
+            Returns: {
+              amount_paise: number
+              session_id: string
+            }[]
+          }
+        | {
+            Args: {
+              p_customer_email: string
+              p_customer_name: string
+              p_customer_phone: string
+              p_customer_user_id: string
+              p_delivery_address: Json
+              p_destination_pin_code: string
+              p_items: Json
+            }
+            Returns: {
+              amount_paise: number
+              session_id: string
+            }[]
+          }
       request_offfeed_return: {
         Args: {
           p_details?: string
