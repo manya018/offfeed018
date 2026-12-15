@@ -12,6 +12,7 @@ const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ServiceabilityRow = { code: number; services: string[] };
 type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
+type RateQuote = { message?: string; zone?: string | null; shipping_rate?: string | null; gst?: string | null };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
@@ -66,13 +67,12 @@ Deno.serve(async (request) => {
   if (!input || typeof input !== "object") return json({ error: "Invalid request." }, 400);
 
   const body = input as Record<string, unknown>;
+  const action = body.action === "quote" ? "quote" : "serviceability";
   const pickupPinCode = typeof body.pickupPinCode === "string" ? body.pickupPinCode.trim() : "";
   const deliveryPinCode = typeof body.deliveryPinCode === "string" ? body.deliveryPinCode.trim() : "";
   const returnPinCode = typeof body.returnPinCode === "string" ? body.returnPinCode.trim() : "";
   if (!PIN_CODE.test(pickupPinCode) || !PIN_CODE.test(deliveryPinCode) || !PIN_CODE.test(returnPinCode)) {
-    return json({
-      error: "Enter valid six-digit pickup, delivery and seller return PIN codes.",
-    }, 400);
+    return json({ error: "Enter valid six-digit pickup, delivery and seller return PIN codes." }, 400);
   }
 
   try {
@@ -82,16 +82,67 @@ Deno.serve(async (request) => {
       fetchPincodeServices(shadowfaxToken, "customer_delivery", deliveryPinCode),
     ]);
 
-    // Shadowfax configures Regular vs Surface tiers per client account. Return
-    // all three marketplace legs without guessing which account tier is enabled.
-    return json({
-      provider: "shadowfax",
-      environment: "staging",
+    const serviceability = {
       pickup: { pinCode: pickupPinCode, service: "seller_pickup", availableTiers: pickupServices },
       sellerReturn: { pinCode: returnPinCode, service: "seller_delivery", availableTiers: returnServices },
       delivery: { pinCode: deliveryPinCode, service: "customer_delivery", availableTiers: deliveryServices },
-      tierDecisionRequired: true,
-      note: "Confirm whether this Shadowfax account is configured for Regular or Surface before treating the route as serviceable.",
+    };
+    if (action === "serviceability") {
+      return json({ provider: "shadowfax", environment: "staging", ...serviceability });
+    }
+
+    const weightGrams = Number(body.weightGrams);
+    if (!Number.isFinite(weightGrams) || weightGrams <= 0 || weightGrams > 30_000) {
+      return json({ error: "Enter a parcel weight greater than 0 and no more than 30,000 grams." }, 400);
+    }
+    if (!pickupServices.length || !returnServices.length || !deliveryServices.length) {
+      return json({
+        provider: "shadowfax",
+        environment: "staging",
+        serviceability,
+        quote: null,
+        error: "At least one shipment leg is not serviceable for this route.",
+      }, 422);
+    }
+
+    const rateUrl = new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL);
+    const rateResponse = await fetch(rateUrl, {
+      method: "POST",
+      headers: { Authorization: `Token ${shadowfaxToken}`, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        origin_pincode: Number(pickupPinCode),
+        destination_pincode: Number(deliveryPinCode),
+        weight: weightGrams / 1000,
+        service: "forward",
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    const rate = await rateResponse.json().catch(() => null) as RateQuote | null;
+    if (!rateResponse.ok) throw new Error(`Shadowfax rate request failed (${rateResponse.status}).`);
+    const base = Number(rate?.shipping_rate);
+    const gst = Number(rate?.gst);
+    if (rate?.message !== "Success" || !Number.isFinite(base) || !Number.isFinite(gst) || base < 0 || gst < 0) {
+      return json({
+        provider: "shadowfax",
+        environment: "staging",
+        serviceability,
+        quote: null,
+        error: "Shadowfax has no rate available for this PIN-code pair and parcel weight.",
+      }, 422);
+    }
+    return json({
+      provider: "shadowfax",
+      environment: "staging",
+      serviceability,
+      quote: {
+        zone: rate.zone ?? null,
+        baseCharge: base,
+        gst,
+        totalCharge: Math.round((base + gst) * 100) / 100,
+        currency: "INR",
+        weightGrams,
+        estimatedOnly: true,
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Shadowfax could not check this route.";
