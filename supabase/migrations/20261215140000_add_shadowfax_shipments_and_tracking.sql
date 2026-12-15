@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.offfeed_shadowfax_tracking_events (
   status_display text NOT NULL DEFAULT '',
   event_at timestamptz NOT NULL,
   location text NOT NULL DEFAULT '',
+  remarks text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
