@@ -459,7 +459,9 @@ function BrandDashboard() {
 
   useEffect(() => {
     setOriginPinCode(shippingProfile?.origin_pin_code ?? "");
-    setReturnPinCode(shippingProfile?.return_pin_code ?? shippingProfile?.origin_pin_code ?? "");
+    const hasSeparateReturnAddress = Boolean(shippingProfile?.return_address?.trim()) &&
+      shippingProfile?.return_address?.trim().toLowerCase() !== (shippingProfile?.pickup_address ?? "").trim().toLowerCase();
+    setReturnPinCode(shippingProfile?.return_pin_code ?? (hasSeparateReturnAddress ? "" : shippingProfile?.origin_pin_code ?? ""));
     setProcessingDaysMin(String(shippingProfile?.processing_days_min ?? 1));
     setProcessingDaysMax(String(shippingProfile?.processing_days_max ?? 2));
     setShippingNote(shippingProfile?.shipping_note ?? "");
