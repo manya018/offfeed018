@@ -428,6 +428,7 @@ function BrandDashboard() {
   const [pickupPhone, setPickupPhone] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
   const [returnAddress, setReturnAddress] = useState("");
+  const [returnPinCode, setReturnPinCode] = useState("");
   const [gstin, setGstin] = useState("");
   const [parcelWeightGrams, setParcelWeightGrams] = useState("500");
   const [parcelLengthCm, setParcelLengthCm] = useState("25");
@@ -458,6 +459,7 @@ function BrandDashboard() {
 
   useEffect(() => {
     setOriginPinCode(shippingProfile?.origin_pin_code ?? "");
+    setReturnPinCode(shippingProfile?.return_pin_code ?? shippingProfile?.origin_pin_code ?? "");
     setProcessingDaysMin(String(shippingProfile?.processing_days_min ?? 1));
     setProcessingDaysMax(String(shippingProfile?.processing_days_max ?? 2));
     setShippingNote(shippingProfile?.shipping_note ?? "");
@@ -536,7 +538,8 @@ function BrandDashboard() {
         toast.error("GSTIN should contain 15 letters/numbers."); return;
       }
       await saveBrandShippingProfile({ data: {
-        originPinCode, processingDaysMin: minDays, processingDaysMax: maxDays, shippingNote,
+        originPinCode, returnPinCode: returnAddress.trim() ? returnPinCode : originPinCode,
+        processingDaysMin: minDays, processingDaysMax: maxDays, shippingNote,
         pickupContactName, pickupPhone, pickupAddress, returnAddress, gstin: gstin.toUpperCase(),
         parcelWeightGrams: weight, parcelLengthCm: length, parcelWidthCm: width, parcelHeightCm: height,
       } });
@@ -870,6 +873,11 @@ function BrandDashboard() {
           <div className="sm:col-span-2">
             <Label htmlFor="return-address">Return address (optional)</Label>
             <Textarea id="return-address" maxLength={1000} value={returnAddress} onChange={(event) => setReturnAddress(event.target.value)} placeholder="Address where returned parcels should go, if different" className="mt-2 min-h-20 rounded-lg border-border/80 bg-card"/>
+          </div>
+          <div>
+            <Label htmlFor="return-pin">Return PIN code</Label>
+            <Input id="return-pin" inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" required={Boolean(returnAddress.trim())} value={returnPinCode} onChange={(event) => setReturnPinCode(event.target.value.replace(/\\D/g, "").slice(0, 6))} placeholder="Same as dispatch PIN if returning to pickup" className={fieldClass}/>
+            <p className="mt-1 text-xs text-muted-foreground">Used to check that Shadowfax can return undelivered parcels. Leave the return address blank to use the dispatch PIN.</p>
           </div>
           <div>
             <Label htmlFor="brand-gstin">GSTIN (optional, if applicable)</Label>
