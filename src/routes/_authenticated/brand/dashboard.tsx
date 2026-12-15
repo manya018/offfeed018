@@ -521,6 +521,8 @@ function BrandDashboard() {
     const minDays = Number(processingDaysMin);
     const maxDays = Number(processingDaysMax);
     if (!/^[1-9][0-9]{5}$/.test(originPinCode)) { toast.error("Enter a valid 6-digit Indian dispatch PIN code."); return; }
+    const effectiveReturnPin = returnAddress.trim() ? returnPinCode : originPinCode;
+    if (!/^[1-9][0-9]{5}$/.test(effectiveReturnPin)) { toast.error("Enter a valid 6-digit Indian return PIN code."); return; }
     if (!Number.isInteger(minDays) || !Number.isInteger(maxDays) || minDays < 0 || maxDays < minDays || maxDays > 45) {
       toast.error("Check the processing-time range. Maximum days must be at least minimum days."); return;
     }
