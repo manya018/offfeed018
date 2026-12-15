@@ -385,6 +385,7 @@ export type Database = {
           brand_application_id: string
           gstin: string | null
           origin_pin_code: string
+          return_pin_code: string | null
           parcel_height_cm: number
           parcel_length_cm: number
           parcel_weight_grams: number
@@ -404,6 +405,7 @@ export type Database = {
           brand_application_id: string
           gstin?: string | null
           origin_pin_code: string
+          return_pin_code?: string | null
           parcel_height_cm?: number
           parcel_length_cm?: number
           parcel_weight_grams?: number
@@ -422,6 +424,7 @@ export type Database = {
           brand_application_id?: string
           gstin?: string | null
           origin_pin_code?: string
+          return_pin_code?: string | null
           parcel_height_cm?: number
           parcel_length_cm?: number
           parcel_weight_grams?: number
