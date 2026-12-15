@@ -311,8 +311,47 @@ export const verifyOfffeedRazorpayPayment = createServerFn({ method: "POST" })
       throw new Error("Payment was received but the order could not be finalized. Please contact OFFFEED support with your payment ID.");
     }
     await notifyBrands(finalized.filter((order) => order.newly_created).map((order) => order.order_id));
+    // The payment and orders are already final. A carrier outage must not turn a captured payment into a client error.
+    await bookShadowfaxForPaidSession(data.sessionId);
     return finalized.map(({ newly_created: _newlyCreated, ...order }) => order);
   });
+
+async function bookShadowfaxForPaidSession(sessionId: string) {
+  const supabaseUrl = process.env["SUPABASE_URL"];
+  const supabaseAnonKey = process.env["SUPABASE_ANON_KEY"] ?? process.env["SUPABASE_PUBLISHABLE_KEY"];
+  const serviceRoleKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
+    console.error("[shadowfax] Paid order saved; server-to-server booking is not configured.");
+    return;
+  }
+  try {
+    const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/functions/v1/shadowfax-staging`, {
+      method: "POST",
+      headers: {
+        apikey: supabaseAnonKey,
+        "Content-Type": "application/json",
+        "x-offfeed-internal": serviceRoleKey,
+      },
+      body: JSON.stringify({ action: "book", sessionId }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    const result = await response.json().catch(() => null) as {
+      shipments?: Array<{ status?: string; error?: string; brandApplicationId?: string }>;
+      error?: string;
+    } | null;
+    if (!response.ok || result?.error) {
+      console.error("[shadowfax] Paid order saved; shipment booking needs attention.", result?.error ?? response.status);
+      return;
+    }
+    for (const shipment of result?.shipments ?? []) {
+      if (shipment.status !== "booked") {
+        console.error("[shadowfax] Shipment needs reconciliation.", shipment.brandApplicationId ?? "brand", shipment.error ?? shipment.status);
+      }
+    }
+  } catch (error) {
+    console.error("[shadowfax] Paid order saved; shipment booking response was unavailable.", error instanceof Error ? error.message : "unknown error");
+  }
+}
 
 async function notifyBrands(orderIds: string[]) {
   if (!orderIds.length) return;
