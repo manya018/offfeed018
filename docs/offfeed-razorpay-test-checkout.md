@@ -1,29 +1,45 @@
-# OFFFEED Razorpay prepaid checkout (test mode)
+# OFFFEED Razorpay prepaid checkout (test mode by default)
 
 This integration accepts **online prepaid payments only**. Cash on Delivery and Pay After Delivery are not offered.
 
 ## Server settings
 
-Add these values to the existing Lovable Cloud server environment:
+Keep these in the existing Lovable Cloud server environment:
 
 - `RAZORPAY_MODE=test`
+- `RAZORPAY_LIVE_PAYMENTS_ENABLED=false`
 - `RAZORPAY_KEY_ID=rzp_test_...`
 - `RAZORPAY_KEY_SECRET=...`
 
-Use Razorpay **Test Mode** credentials. The server refuses to start checkout unless the mode is exactly `test` and the Key ID starts with `rzp_test_`. Never put the Secret in browser code, a public environment variable, GitHub, or a chat.
+The server accepts Test Mode only with a `rzp_test_` key. Live Mode additionally requires `RAZORPAY_MODE=live`, `RAZORPAY_LIVE_PAYMENTS_ENABLED=true`, a `rzp_live_` Key ID, a Key Secret, and `RAZORPAY_WEBHOOK_SECRET`. The live flag is an explicit production switch; leave it false until the launch gates below are complete.
+
+Never put any secret in browser code, a public environment variable, GitHub, or a chat.
 
 The integration also uses the existing server settings `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 
-## Database and payment flow
+## Payment and recovery flow
 
-1. Apply `supabase/migrations/20261119010000_add_razorpay_prepaid_checkout.sql` to the existing Supabase project.
+1. Apply the migrations in `supabase/migrations`, including `20261215090000_allow_verified_late_razorpay_capture.sql`.
 2. The server asks the database to validate the cart and snapshot current product, sale, brand, customer, address, and amount data into a private payment session.
 3. The server creates a Razorpay Order using that server-calculated amount.
-4. Razorpay Checkout collects the test payment.
-5. The server verifies the HMAC signature, checks the payment against Razorpay's API, captures an authorized payment if needed, and compares the captured amount with the saved session.
-6. Only then does the database create brand-visible orders and the app notify the customer and brand.
+4. Razorpay Checkout collects the payment.
+5. The server verifies the callback or a signed `payment.captured` webhook against Razorpay's API and the saved session amount.
+6. Only then does the database create brand-visible orders. Repeated callbacks/webhooks are handled idempotently by the payment session.
 
-The old public COD order RPC is revoked by the migration. Existing historical order rows remain intact.
+Configure a Razorpay webhook to the published endpoint `https://<OFFFEED-domain>/api/razorpay-webhook`, subscribe to `payment.captured`, and save the generated webhook secret as `RAZORPAY_WEBHOOK_SECRET` in Lovable Cloud. The endpoint verifies the raw request body signature before processing and ignores unrelated event types.
+
+## Go-live gates
+
+Do not turn on `RAZORPAY_LIVE_PAYMENTS_ENABLED` until all of these are complete:
+
+- Razorpay account activation/KYC and settlement bank verification are approved.
+- The OFFFEED legal entity, marketplace collection/brand settlement approach, and responsibility for refunds are confirmed.
+- The production shipping-price policy is decided. Current checkout charges the product subtotal only; live Shiprocket rate calculation and automatic shipping-cost settlement are not connected.
+- The `payment.captured` webhook is configured and verified in Test Mode, including duplicate delivery and recovery when the browser callback is interrupted.
+- Refund and return handling is operational. Refunds and customer-return decisions are currently manual.
+- The database migration above is applied and the deployed build contains this code.
+
+After the gates are met, switch Razorpay Dashboard to Live Mode, generate separate live API keys, and replace the existing `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` values in Lovable Cloud. Set `RAZORPAY_MODE=live` and `RAZORPAY_LIVE_PAYMENTS_ENABLED=true` only for the production environment. Set the webhook secret there as well. Keep Test Mode credentials and settings in the test environment.
 
 ## Test checklist
 
@@ -31,11 +47,7 @@ The old public COD order RPC is revoked by the migration. Existing historical or
 - Cancel or fail checkout: no brand order is created and the cart remains.
 - Change the cart total in browser tools: the server-calculated amount must still be charged.
 - Alter the payment signature: verification must fail and no brand order may be created.
-- Repeat verification for the same successful payment: it must return the already-created orders without duplicates.
+- Repeat callback verification or webhook delivery for the same captured payment: it must return the already-created orders without duplicates.
+- Browser callback interrupted after a capture: a valid `payment.captured` webhook must recover the order.
 
-## Current scope and live-launch requirements
-
-- This PR is deliberately locked to Razorpay Test Mode. Do not change the mode guard or add Live credentials until OFFFEED's legal entity, settlement bank account, Razorpay account activation, and marketplace settlement approach are confirmed.
-- This flow currently charges the product subtotal. OFFFEED's live Shiprocket rate calculation and automatic shipping-cost settlement are not connected.
-- Refunds and customer-return decisions remain manual.
-- A verified Razorpay webhook is still needed to recover automatically if a payment succeeds but the customer closes the browser before the callback reaches OFFFEED. Do not enable live payments until webhook delivery, signature validation, and reconciliation are added and verified.
+A Test Mode success is simulated only; it does not prove Razorpay account activation or move real funds.
