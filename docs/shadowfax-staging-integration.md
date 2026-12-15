@@ -1,42 +1,36 @@
-# Shadowfax staging integration (initial serviceability step)
+# Shadowfax staging shipping integration
 
-This branch adds a server-side staging-only serviceability gateway at
-`supabase/functions/shadowfax-staging/index.ts`.
+OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after captured prepaid payment, and delivery status callbacks. Razorpay is still test mode only.
 
-## Security and configuration
+## Checkout and booking flow
 
-- Configure `SHADOWFAX_TEST_TOKEN` as a Supabase/Lovable Cloud Edge Function secret.
-- The token is read only with `Deno.env.get`; it is never returned to the browser or logged.
-- The function verifies the caller's Supabase access token with Auth before contacting Shadowfax.
-- The endpoint is staging-only: `https://dale.staging.shadowfax.in/api`.
-- Production credentials and production URLs are intentionally not supported.
+- Checkout reads approved brand shipping profiles server-side and checks seller pickup, seller return and customer delivery serviceability.
+- Shadowfax's account rate card returns a quote per brand parcel, including GST. At a combined product subtotal below ₹999, the customer pays the quoted shipping. At ₹999 or more the customer pays no shipping; the quotes are retained per brand parcel for settlement accounting.
+- After Razorpay verifies and captures payment, OFFFEED creates one prepaid Shadowfax shipment per brand parcel. COD is always zero. The AWB and promised delivery date are saved to the order.
+- Booking fails closed for incomplete address details, parcels over 30 kg, and parcels valued at ₹50,000 or more because e-way bill capture is not implemented.
+- Tracking callbacks update the order's shipped, out-for-delivery, delivered, cancelled or returned state. Events are deduplicated.
 
-## Request
+## Required staging setup
 
-Invoke the `shadowfax-staging` Edge Function with an authenticated Supabase session:
+- Keep `SHADOWFAX_TEST_TOKEN` as a server-side Edge Function secret.
+- Add a separate random `SHADOWFAX_WEBHOOK_SECRET` as an Edge Function secret.
+- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. Shadowfax's default callback body needs no OFFFEED-specific action field; the function routes and authenticates it by the static Authorization secret and accepts Shadowfax's documented event fields. Keep the secret private.
+- Configure this callback in Shadowfax staging; do not use production credentials or endpoints.
+- Every approved brand needs correct pickup/return PINs, address, contact, and parcel weight. A separate return address needs its own PIN.
+- Shadowfax selects the service mode for the account and route. The quote uses the assigned rate card; there is no manual Regular/Surface selection.
 
-```json
-{
-  "pickupPinCode": "248007",
-  "deliveryPinCode": "142027",
-  "returnPinCode": "248007"
-}
-```
+## Limits
 
-Use the brand's actual return-to-seller PIN for `returnPinCode`; do not assume it is the pickup PIN unless the brand's return address is the same.
+- Quotes at/above ₹999 are recorded but are not deducted automatically from brand payouts. Brand settlement allocation remains separate work.
+- Returns are not automatically booked as Shadowfax reverse pickups.
+- An uncertain booking result is saved for manual reconciliation and must not be retried blindly.
+- If Shadowfax does not return a promised date, the order has no delivery estimate.
+- This implementation is staging-only. Production needs approved production credentials, wallet funding, callback registration, and a separate readiness review.
 
-The function checks all three forward-marketplace serviceability legs separately:
+## Migrations
 
-- `seller_pickup` for the brand pickup PIN.
-- `seller_delivery` for the seller return / RTS destination PIN.
-- `customer_delivery` for the customer delivery PIN.
+Apply these migrations in order before using the flow:
 
-It returns the exact service tiers reported by Shadowfax for each leg. It deliberately does not decide that a route is serviceable merely because a PIN appears in a response: Shadowfax configures Regular and Surface supply-chain tiers per client account. Confirm the account's tier with Shadowfax before enabling booking.
-
-## Deployment note
-
-Committing this function and registering it in `supabase/config.toml` does not deploy it to the managed Lovable Cloud backend. The existing project's function deployment mechanism must publish it, and the secret must exist in that Edge Function environment. No separate Supabase project is created by this change.
-
-## Not included yet
-
-This staging-only step does not create shipments, generate AWBs, calculate shipping charges, or update customer orders. Those operations need the account's supply-chain tier and the exact order payload/return-address requirements confirmed before implementation.
+1. `20261215120000_add_shadowfax_checkout_quotes.sql`
+2. `20261215130000_add_brand_return_pin.sql`
+3. `20261215140000_add_shadowfax_shipments_and_tracking.sql`

@@ -53,6 +53,7 @@ function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [orders, setOrders] = useState<OfffeedCheckoutResult[]>([]);
+  const [shippingAmountPaise, setShippingAmountPaise] = useState(0);
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [addressLabel, setAddressLabel] = useState("Home");
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -223,6 +224,10 @@ function CheckoutPage() {
           items: items.map((item) => ({ productId: item.productId, quantity: item.quantity, size: item.size, color: item.color })),
         },
       });
+      const shippingRupees = checkout.shippingAmountPaise / 100;
+      if (shippingRupees > 0 && !window.confirm(
+        `Shadowfax shipping: ₹${shippingRupees.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\\nTotal payable: ₹${(checkout.amount / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\\nContinue to secure payment?`,
+      )) return;
       await loadRazorpayCheckout();
       if (!window.Razorpay) throw new Error("Razorpay Checkout is unavailable. Please try again.");
       const paymentWindow = new window.Razorpay({
@@ -247,6 +252,7 @@ function CheckoutPage() {
               },
             });
             setOrders(savedOrders);
+            setShippingAmountPaise(checkout.shippingAmountPaise);
             clearOfffeedCart();
             setItems([]);
           } catch (cause) {
@@ -272,7 +278,8 @@ function CheckoutPage() {
   }
 
   if (orders.length) {
-    const grandTotal = orders.reduce((sum, order) => sum + Number(order.line_total), 0);
+    const productSubtotal = orders.reduce((sum, order) => sum + Number(order.line_total), 0);
+    const grandTotal = productSubtotal + shippingAmountPaise / 100;
     return (
       <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
         <div className="border border-border/70 p-7 sm:p-10">
@@ -291,8 +298,10 @@ function CheckoutPage() {
               </div>
             ))}
           </div>
-          <div className="mt-5 flex justify-between font-medium"><span>Product subtotal</span><span>₹{grandTotal.toLocaleString("en-IN")}</span></div>
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">Save your order numbers for reference. OFFFEED’s shipping policy uses the combined checkout subtotal: orders of ₹999 or more qualify for customer-free shipping, with each brand bearing its own parcel’s actual courier cost. Orders below ₹999 are intended to use actual courier quotes. Live courier-rate calculation and automated brand settlement still need to be connected before these charges can be collected automatically.</p>
+          <div className="mt-5 flex justify-between text-sm"><span>Product subtotal</span><span>₹{productSubtotal.toLocaleString("en-IN")}</span></div>
+          <div className="mt-2 flex justify-between text-sm"><span>Shipping</span><span>{shippingAmountPaise ? `₹${(shippingAmountPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Free"}</span></div>
+          <div className="mt-2 flex justify-between font-medium"><span>Paid total</span><span>₹{grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+          <p className="mt-4 text-xs leading-5 text-muted-foreground">Save your order numbers for reference. Shipping quotes are calculated for each brand parcel using Shadowfax. Orders with a combined product subtotal below ₹999 include the actual quoted shipping amount; at ₹999 or more, shipping is free for you; each brand's quoted parcel charge is recorded for settlement.</p>
           <Button className="mt-7" asChild><Link to="/discover">Continue discovering</Link></Button>
         </div>
       </main>
@@ -367,7 +376,7 @@ function CheckoutPage() {
                 <div className="flex items-center justify-between text-sm"><span>Items subtotal</span><span>₹{total.toLocaleString("en-IN")}</span></div>
                 <div className="mt-2 flex items-center justify-between gap-3 text-sm"><span>Shipping policy</span><span className="text-right font-medium">{shippingPolicy.customerGetsFreeShipping ? "Free for customer" : "Actual courier rate"}</span></div>
                 <p className="mt-2 text-sm leading-6">{shippingPolicy.customerMessage}</p>
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">The ₹{OFFFEED_FREE_SHIPPING_THRESHOLD} threshold applies to the combined product subtotal across all brands. This checkout currently displays the policy only: live courier quotes and automated brand-cost settlement are not connected yet, so no exact shipping amount is being calculated or charged here.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">The ₹{OFFFEED_FREE_SHIPPING_THRESHOLD} threshold applies to the combined product subtotal across all brands. Shadowfax calculates the parcel quotes before payment. Under the threshold, the actual quote is added to your payment; at or above it, shipping is free for you.</p>
               </div>
               <div className="flex items-center justify-between text-base font-semibold"><span>Product subtotal</span><span>₹{total.toLocaleString("en-IN")}</span></div>
               <Button type="submit" className="w-full" disabled={!items.length || loading}>{loading ? "Placing order…" : "Pay securely with Razorpay"}</Button>
