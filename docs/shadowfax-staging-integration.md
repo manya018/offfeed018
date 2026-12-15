@@ -1,42 +1,32 @@
-# Shadowfax staging integration (initial serviceability step)
+# Shadowfax staging rate quotes
 
-This branch adds a server-side staging-only serviceability gateway at
-`supabase/functions/shadowfax-staging/index.ts`.
+OFFFEED's checkout requests Shadowfax staging quotes on the server before creating the Razorpay test order.
 
-## Security and configuration
+## What the staging flow does
 
-- Configure `SHADOWFAX_TEST_TOKEN` as a Supabase/Lovable Cloud Edge Function secret.
-- The token is read only with `Deno.env.get`; it is never returned to the browser or logged.
-- The function verifies the caller's Supabase access token with Auth before contacting Shadowfax.
-- The endpoint is staging-only: `https://dale.staging.shadowfax.in/api`.
-- Production credentials and production URLs are intentionally not supported.
+- Reads each product's approved brand shipping profile on the server.
+- Checks seller pickup, seller return, and customer delivery PINs through Shadowfax serviceability.
+- Requests one forward rate quote for each brand parcel using the brand's saved packed weight multiplied by the cart quantity.
+- Adds the sum of base charge and GST to checkout when the combined product subtotal is below ₹999.
+- At a combined product subtotal of ₹999 or more, charges the customer no shipping and stores the per-brand quote breakdown with the payment session.
 
-## Request
+The customer sees a confirmation of the shipping amount and total before Razorpay opens. Razorpay remains test-mode only.
 
-Invoke the `shadowfax-staging` Edge Function with an authenticated Supabase session:
+## Shadowfax setup
 
-```json
-{
-  "pickupPinCode": "248007",
-  "deliveryPinCode": "142027",
-  "returnPinCode": "248007"
-}
-```
+- Save `SHADOWFAX_TEST_TOKEN` as a Supabase/Lovable Cloud Edge Function secret.
+- Do not add production credentials to this staging function.
+- The rate calculator uses the account's assigned rate card. Shadowfax selects service routing for the quote based on its account and route.
+- Every approved brand needs a dispatch PIN and return PIN. If the return address is the dispatch address, the return PIN may match the dispatch PIN. For another return address, enter that address's own PIN in the brand shipping profile.
+- The Shadowfax quote endpoint returns base charge, GST, total, and serviceability results. It does not create or charge a shipment.
 
-Use the brand's actual return-to-seller PIN for `returnPinCode`; do not assume it is the pickup PIN unless the brand's return address is the same.
+## Remaining before shipping is fully operational
 
-The function checks all three forward-marketplace serviceability legs separately:
+This change does not book shipments or generate AWBs after payment. It also does not receive Shadowfax tracking callbacks or settle quoted shipping costs against brand payouts. Those steps need separate integration work. Production shipping will require Shadowfax's production API token, wallet funding, and a configured authenticated webhook.
 
-- `seller_pickup` for the brand pickup PIN.
-- `seller_delivery` for the seller return / RTS destination PIN.
-- `customer_delivery` for the customer delivery PIN.
+## Migrations
 
-It returns the exact service tiers reported by Shadowfax for each leg. It deliberately does not decide that a route is serviceable merely because a PIN appears in a response: Shadowfax configures Regular and Surface supply-chain tiers per client account. Confirm the account's tier with Shadowfax before enabling booking.
+Apply these migrations before using the checkout quote flow:
 
-## Deployment note
-
-Committing this function and registering it in `supabase/config.toml` does not deploy it to the managed Lovable Cloud backend. The existing project's function deployment mechanism must publish it, and the secret must exist in that Edge Function environment. No separate Supabase project is created by this change.
-
-## Not included yet
-
-This staging-only step does not create shipments, generate AWBs, calculate shipping charges, or update customer orders. Those operations need the account's supply-chain tier and the exact order payload/return-address requirements confirmed before implementation.
+- `20261215120000_add_shadowfax_checkout_quotes.sql`
+- `20261215130000_add_brand_return_pin.sql`
