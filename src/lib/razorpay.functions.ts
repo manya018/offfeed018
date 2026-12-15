@@ -51,10 +51,17 @@ function getRazorpayConfig() {
   const keyId = process.env["RAZORPAY_KEY_ID"];
   const keySecret = process.env["RAZORPAY_KEY_SECRET"];
   const mode = process.env["RAZORPAY_MODE"];
-  if (mode !== "test" || !keyId?.startsWith("rzp_test_") || !keySecret) {
-    throw new Error("Razorpay test payments are not configured. Set test-mode credentials in the server environment.");
+  const liveEnabled = process.env["RAZORPAY_LIVE_PAYMENTS_ENABLED"] === "true";
+  const webhookSecret = process.env["RAZORPAY_WEBHOOK_SECRET"];
+
+  if (mode === "test" && keyId?.startsWith("rzp_test_") && keySecret) {
+    return { keyId, keySecret };
   }
-  return { keyId, keySecret };
+  if (mode === "live" && liveEnabled && keyId?.startsWith("rzp_live_") && keySecret && webhookSecret) {
+    return { keyId, keySecret };
+  }
+
+  throw new Error("Razorpay payments are not enabled for the configured mode.");
 }
 
 async function callAdminRpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
