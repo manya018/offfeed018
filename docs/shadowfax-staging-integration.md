@@ -1,32 +1,36 @@
-# Shadowfax staging rate quotes
+# Shadowfax staging shipping integration
 
-OFFFEED's checkout requests Shadowfax staging quotes on the server before creating the Razorpay test order.
+OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after captured prepaid payment, and delivery status callbacks. Razorpay is still test mode only.
 
-## What the staging flow does
+## Checkout and booking flow
 
-- Reads each product's approved brand shipping profile on the server.
-- Checks seller pickup, seller return, and customer delivery PINs through Shadowfax serviceability.
-- Requests one forward rate quote for each brand parcel using the brand's saved packed weight multiplied by the cart quantity.
-- Adds the sum of base charge and GST to checkout when the combined product subtotal is below ₹999.
-- At a combined product subtotal of ₹999 or more, charges the customer no shipping and stores the per-brand quote breakdown with the payment session.
+- Checkout reads approved brand shipping profiles server-side and checks seller pickup, seller return and customer delivery serviceability.
+- Shadowfax's account rate card returns a quote per brand parcel, including GST. At a combined product subtotal below ₹999, the customer pays the quoted shipping. At ₹999 or more the customer pays no shipping; the quotes are retained per brand parcel for settlement accounting.
+- After Razorpay verifies and captures payment, OFFFEED creates one prepaid Shadowfax shipment per brand parcel. COD is always zero. The AWB and promised delivery date are saved to the order.
+- Booking fails closed for incomplete address details, parcels over 30 kg, and parcels valued at ₹50,000 or more because e-way bill capture is not implemented.
+- Tracking callbacks update the order's shipped, out-for-delivery, delivered, cancelled or returned state. Events are deduplicated.
 
-The customer sees a confirmation of the shipping amount and total before Razorpay opens. Razorpay remains test-mode only.
+## Required staging setup
 
-## Shadowfax setup
+- Keep `SHADOWFAX_TEST_TOKEN` as a server-side Edge Function secret.
+- Add a separate random `SHADOWFAX_WEBHOOK_SECRET` as an Edge Function secret.
+- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. The callback body must include `action: "webhook"` and Shadowfax's documented event fields. Keep the secret private.
+- Configure this callback in Shadowfax staging; do not use production credentials or endpoints.
+- Every approved brand needs correct pickup/return PINs, address, contact, and parcel weight. A separate return address needs its own PIN.
+- Shadowfax selects the service mode for the account and route. The quote uses the assigned rate card; there is no manual Regular/Surface selection.
 
-- Save `SHADOWFAX_TEST_TOKEN` as a Supabase/Lovable Cloud Edge Function secret.
-- Do not add production credentials to this staging function.
-- The rate calculator uses the account's assigned rate card. Shadowfax selects service routing for the quote based on its account and route.
-- Every approved brand needs a dispatch PIN and return PIN. If the return address is the dispatch address, the return PIN may match the dispatch PIN. For another return address, enter that address's own PIN in the brand shipping profile.
-- The Shadowfax quote endpoint returns base charge, GST, total, and serviceability results. It does not create or charge a shipment.
+## Limits
 
-## Remaining before shipping is fully operational
-
-This change does not book shipments or generate AWBs after payment. It also does not receive Shadowfax tracking callbacks or settle quoted shipping costs against brand payouts. Those steps need separate integration work. Production shipping will require Shadowfax's production API token, wallet funding, and a configured authenticated webhook.
+- Quotes at/above ₹999 are recorded but are not deducted automatically from brand payouts. Brand settlement allocation remains separate work.
+- Returns are not automatically booked as Shadowfax reverse pickups.
+- An uncertain booking result is saved for manual reconciliation and must not be retried blindly.
+- If Shadowfax does not return a promised date, the order has no delivery estimate.
+- This implementation is staging-only. Production needs approved production credentials, wallet funding, callback registration, and a separate readiness review.
 
 ## Migrations
 
-Apply these migrations before using the checkout quote flow:
+Apply these migrations in order before using the flow:
 
-- `20261215120000_add_shadowfax_checkout_quotes.sql`
-- `20261215130000_add_brand_return_pin.sql`
+1. `20261215120000_add_shadowfax_checkout_quotes.sql`
+2. `20261215130000_add_brand_return_pin.sql`
+3. `20261215140000_add_shadowfax_shipments_and_tracking.sql`
