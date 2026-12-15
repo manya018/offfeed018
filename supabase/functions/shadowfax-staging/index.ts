@@ -337,10 +337,12 @@ Deno.serve(async (request) => {
   const isTrustedServerCall = internalKey === serviceRoleKey;
   const admin = createAdminClient(supabaseUrl, serviceRoleKey);
 
-  if (action === "webhook") {
-    const webhookSecret = Deno.env.get("SHADOWFAX_WEBHOOK_SECRET") ?? "";
-    const provided = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-    if (!webhookSecret || provided !== webhookSecret) return json({ error: "Unauthorized webhook." }, 401);
+  const webhookSecret = Deno.env.get("SHADOWFAX_WEBHOOK_SECRET") ?? "";
+  const providedWebhookSecret = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
+  // Shadowfax's standard payload has no OFFFEED-specific action field. A valid
+  // static Authorization secret identifies and authenticates the callback.
+  if (action === "webhook" || (webhookSecret && providedWebhookSecret === webhookSecret)) {
+    if (!webhookSecret || providedWebhookSecret !== webhookSecret) return json({ error: "Unauthorized webhook." }, 401);
     return await processTrackingWebhook(admin, body as WebhookPayload);
   }
   if (action === "book" || action === "quote") {
