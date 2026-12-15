@@ -14,7 +14,7 @@ OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after
 
 - Keep `SHADOWFAX_TEST_TOKEN` as a server-side Edge Function secret.
 - Add a separate random `SHADOWFAX_WEBHOOK_SECRET` as an Edge Function secret.
-- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. The callback body must include `action: "webhook"` and Shadowfax's documented event fields. Keep the secret private.
+- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. Shadowfax's default callback body needs no OFFFEED-specific action field; the function routes and authenticates it by the static Authorization secret and accepts Shadowfax's documented event fields. Keep the secret private.
 - Configure this callback in Shadowfax staging; do not use production credentials or endpoints.
 - Every approved brand needs correct pickup/return PINs, address, contact, and parcel weight. A separate return address needs its own PIN.
 - Shadowfax selects the service mode for the account and route. The quote uses the assigned rate card; there is no manual Regular/Surface selection.
