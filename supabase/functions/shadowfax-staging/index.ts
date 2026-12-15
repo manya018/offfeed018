@@ -48,15 +48,20 @@ Deno.serve(async (request) => {
   if (!supabaseUrl || !supabaseAnonKey) return json({ error: "Supabase function authentication is not configured." }, 503);
   if (!shadowfaxToken) return json({ error: "Shadowfax staging token is not configured on the server." }, 503);
 
-  const authHeader = request.headers.get("Authorization") ?? "";
-  const jwt = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-  if (!jwt) return json({ error: "Sign in to check courier serviceability." }, 401);
+  const internalKey = request.headers.get("x-offfeed-internal") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const isTrustedServerCall = Boolean(serviceRoleKey && internalKey === serviceRoleKey);
+  if (!isTrustedServerCall) {
+    const authHeader = request.headers.get("Authorization") ?? "";
+    const jwt = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+    if (!jwt) return json({ error: "Sign in to check courier serviceability." }, 401);
 
-  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: authData, error: authError } = await supabase.auth.getUser(jwt);
-  if (authError || !authData.user) return json({ error: "Your session is invalid. Please sign in again." }, 401);
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await supabase.auth.getUser(jwt);
+    if (authError || !authData.user) return json({ error: "Your session is invalid. Please sign in again." }, 401);
+  }
 
   let input: unknown;
   try {
