@@ -301,7 +301,7 @@ function CheckoutPage() {
           <div className="mt-5 flex justify-between text-sm"><span>Product subtotal</span><span>₹{productSubtotal.toLocaleString("en-IN")}</span></div>
           <div className="mt-2 flex justify-between text-sm"><span>Shipping</span><span>{shippingAmountPaise ? `₹${(shippingAmountPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Free"}</span></div>
           <div className="mt-2 flex justify-between font-medium"><span>Paid total</span><span>₹{grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">Save your order numbers for reference. Shipping quotes are calculated for each brand parcel using Shadowfax. Orders with a combined product subtotal below ₹999 include the actual quoted shipping amount; at ₹999 or more, shipping is free for you and allocated to the brands.</p>
+          <p className="mt-4 text-xs leading-5 text-muted-foreground">Save your order numbers for reference. Shipping quotes are calculated for each brand parcel using Shadowfax. Orders with a combined product subtotal below ₹999 include the actual quoted shipping amount; at ₹999 or more, shipping is free for you; each brand's quoted parcel charge is recorded for settlement.</p>
           <Button className="mt-7" asChild><Link to="/discover">Continue discovering</Link></Button>
         </div>
       </main>
