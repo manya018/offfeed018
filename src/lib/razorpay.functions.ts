@@ -105,7 +105,7 @@ async function quoteShadowfaxShipping(items: Array<{ productId: string; quantity
   }
   const brandIds = [...new Set(products.map((product) => product.brand_application_id))];
   const { data: profiles, error: profileError } = await supabaseAdmin.from("brand_shipping_profiles")
-    .select("brand_application_id, origin_pin_code, pickup_address, return_address, parcel_weight_grams")
+    .select("brand_application_id, origin_pin_code, return_pin_code, pickup_address, return_address, parcel_weight_grams")
     .in("brand_application_id", brandIds);
   if (profileError || !profiles) throw new Error("Brand shipping details could not be loaded.");
   const profileByBrand = new Map(profiles.map((profile) => [profile.brand_application_id, profile]));
@@ -121,10 +121,12 @@ async function quoteShadowfaxShipping(items: Array<{ productId: string; quantity
   for (const [brandApplicationId, quantity] of quantityByBrand) {
     const profile = profileByBrand.get(brandApplicationId);
     if (!profile?.origin_pin_code) throw new Error("A brand needs to complete its shipping profile before checkout.");
-    if (profile.return_address?.trim() && profile.pickup_address?.trim() &&
-        profile.return_address.trim().toLowerCase() !== profile.pickup_address.trim().toLowerCase()) {
+    if (profile.return_address?.trim() &&
+        profile.return_address.trim().toLowerCase() !== (profile.pickup_address ?? "").trim().toLowerCase() &&
+        !profile.return_pin_code) {
       throw new Error("A brand's separate return address needs a return PIN code before this route can be checked.");
     }
+    const returnPinCode = profile.return_pin_code ?? profile.origin_pin_code;
     const weightGrams = Math.min(30_000, Number(profile.parcel_weight_grams ?? 500) * quantity);
     const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/functions/v1/shadowfax-staging`, {
       method: "POST",
@@ -136,7 +138,7 @@ async function quoteShadowfaxShipping(items: Array<{ productId: string; quantity
       body: JSON.stringify({
         action: "quote",
         pickupPinCode: profile.origin_pin_code,
-        returnPinCode: profile.origin_pin_code,
+        returnPinCode,
         deliveryPinCode,
         weightGrams,
       }),
