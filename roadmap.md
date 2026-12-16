@@ -22,3 +22,10 @@
 - [x] Add selectable stud, hoop, and drop earring overlays with gold, silver, and rose-gold finishes.
 - [ ] Validate camera permissions, face tracking, and earring alignment on real iOS and Android devices.
 - [ ] Replace illustrative overlays with brand-supplied, product-specific earring assets and calibration controls.
+
+## Shadowfax staging checkout
+- [ ] Confirm merged PR #52 checkout code is present and review the existing staging function.
+- [ ] Deploy the existing `shadowfax-staging` function without changing its staging token or enabling COD.
+- [ ] Verify serviceability and shipping quote wiring; do not create a real shipment.
+- [ ] Verify post-payment booking wiring, apply only a missing migration if needed, and confirm webhook setup requirements.
+- [ ] Publish only after merged checkout code is confirmed and the preview build succeeds.
