@@ -385,7 +385,6 @@ export type Database = {
           brand_application_id: string
           gstin: string | null
           origin_pin_code: string
-          return_pin_code: string | null
           parcel_height_cm: number
           parcel_length_cm: number
           parcel_weight_grams: number
@@ -396,6 +395,7 @@ export type Database = {
           processing_days_max: number
           processing_days_min: number
           return_address: string | null
+          return_pin_code: string | null
           shipping_note: string
           updated_at: string
           user_id: string
@@ -405,7 +405,6 @@ export type Database = {
           brand_application_id: string
           gstin?: string | null
           origin_pin_code: string
-          return_pin_code?: string | null
           parcel_height_cm?: number
           parcel_length_cm?: number
           parcel_weight_grams?: number
@@ -416,6 +415,7 @@ export type Database = {
           processing_days_max?: number
           processing_days_min?: number
           return_address?: string | null
+          return_pin_code?: string | null
           shipping_note?: string
           updated_at?: string
           user_id: string
@@ -424,7 +424,6 @@ export type Database = {
           brand_application_id?: string
           gstin?: string | null
           origin_pin_code?: string
-          return_pin_code?: string | null
           parcel_height_cm?: number
           parcel_length_cm?: number
           parcel_weight_grams?: number
@@ -435,6 +434,7 @@ export type Database = {
           processing_days_max?: number
           processing_days_min?: number
           return_address?: string | null
+          return_pin_code?: string | null
           shipping_note?: string
           updated_at?: string
           user_id?: string
@@ -730,6 +730,8 @@ export type Database = {
           paid_at: string | null
           razorpay_order_id: string | null
           razorpay_payment_id: string | null
+          shipping_amount_paise: number
+          shipping_quotes: NonNullable<Json>
           status: string
         }
         ComputedFields: never
@@ -750,6 +752,8 @@ export type Database = {
           paid_at?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          shipping_amount_paise?: number
+          shipping_quotes?: NonNullable<Json>
           status?: string
         }
         Update: {
@@ -769,9 +773,126 @@ export type Database = {
           paid_at?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          shipping_amount_paise?: number
+          shipping_quotes?: NonNullable<Json>
           status?: string
         }
         Relationships: []
+      }
+      offfeed_shadowfax_shipments: {
+        Row: {
+          awb_number: string | null
+          booking_status: string
+          brand_application_id: string
+          client_order_id: string
+          created_at: string
+          current_location: string
+          failure_message: string | null
+          id: string
+          last_event_at: string | null
+          order_ids: string[]
+          promised_delivery_date: string | null
+          session_id: string
+          status_code: string
+          status_display: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          awb_number?: string | null
+          booking_status?: string
+          brand_application_id: string
+          client_order_id: string
+          created_at?: string
+          current_location?: string
+          failure_message?: string | null
+          id?: string
+          last_event_at?: string | null
+          order_ids?: string[]
+          promised_delivery_date?: string | null
+          session_id: string
+          status_code?: string
+          status_display?: string
+          updated_at?: string
+        }
+        Update: {
+          awb_number?: string | null
+          booking_status?: string
+          brand_application_id?: string
+          client_order_id?: string
+          created_at?: string
+          current_location?: string
+          failure_message?: string | null
+          id?: string
+          last_event_at?: string | null
+          order_ids?: string[]
+          promised_delivery_date?: string | null
+          session_id?: string
+          status_code?: string
+          status_display?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "offfeed_shadowfax_shipments_brand_application_id_fkey"
+            columns: ["brand_application_id"]
+            isOneToOne: false
+            referencedRelation: "brand_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "offfeed_shadowfax_shipments_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "offfeed_payment_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      offfeed_shadowfax_tracking_events: {
+        Row: {
+          created_at: string
+          event_at: string
+          event_key: string
+          id: string
+          location: string
+          remarks: string
+          shipment_id: string
+          status_code: string
+          status_display: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_at: string
+          event_key: string
+          id?: string
+          location?: string
+          remarks?: string
+          shipment_id: string
+          status_code: string
+          status_display?: string
+        }
+        Update: {
+          created_at?: string
+          event_at?: string
+          event_key?: string
+          id?: string
+          location?: string
+          remarks?: string
+          shipment_id?: string
+          status_code?: string
+          status_display?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "offfeed_shadowfax_tracking_events_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "offfeed_shadowfax_shipments"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       order_returns: {
         Row: {
@@ -1099,6 +1220,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_offfeed_shipping_quote: {
+        Args: {
+          p_session_id: string
+          p_shipping_amount_paise: number
+          p_shipping_quotes: Json
+        }
+        Returns: {
+          amount_paise: number
+        }[]
+      }
       attach_offfeed_razorpay_order: {
         Args: { p_razorpay_order_id: string; p_session_id: string }
         Returns: undefined
