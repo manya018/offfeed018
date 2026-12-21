@@ -123,7 +123,6 @@ export const createOfffeedRazorpayOrder = createServerFn({ method: "POST" })
     const quoteLines = await quoteShadowfaxShipping(
       data.items.map(({ productId, quantity }) => ({ productId, quantity })),
       data.pinCode,
-      true,
     );
     const customerShippingPaise = Number(session.amount_paise) < 99900
       ? quoteLines.reduce((sum, line) => sum + line.totalChargePaise, 0)

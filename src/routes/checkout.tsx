@@ -224,10 +224,6 @@ function CheckoutPage() {
           items: items.map((item) => ({ productId: item.productId, quantity: item.quantity, size: item.size, color: item.color })),
         },
       });
-      const rateUnavailable = checkout.shippingQuotes.some((quote) => quote.rateLookupUnavailable === true);
-      if (rateUnavailable && !window.confirm(
-        "Shadowfax staging could not return a courier quote. This test payment will include no shipping charge, and Shadowfax may still reject the shipment booking. Continue with this test order?"
-      )) return;
       const shippingRupees = checkout.shippingAmountPaise / 100;
       if (shippingRupees > 0 && !window.confirm(
         `Shadowfax shipping: ₹${shippingRupees.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\\nTotal payable: ₹${(checkout.amount / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\\nContinue to secure payment?`,
