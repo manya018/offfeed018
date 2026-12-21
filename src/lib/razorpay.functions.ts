@@ -79,96 +79,6 @@ async function callAdminRpc<T>(name: string, body: Record<string, unknown>): Pro
   return result as T;
 }
 
-type ShadowfaxQuoteLine = {
-  brandApplicationId: string;
-  originPinCode: string;
-  weightGrams: number;
-  baseChargePaise: number;
-  gstPaise: number;
-  totalChargePaise: number;
-  zone: string | null;
-};
-
-async function quoteShadowfaxShipping(items: Array<{ productId: string; quantity: number }>, deliveryPinCode: string) {
-  const supabaseUrl = process.env["SUPABASE_URL"];
-  const supabaseAnonKey = process.env["SUPABASE_ANON_KEY"] ?? process.env["SUPABASE_PUBLISHABLE_KEY"];
-  const serviceRoleKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
-    throw new Error("OFFFEED shipping quotes are not configured. Please try again later.");
-  }
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const productIds = [...new Set(items.map((item) => item.productId))];
-  const { data: products, error: productError } = await supabaseAdmin.from("brand_products")
-    .select("id, brand_application_id").in("id", productIds).eq("status", "published").eq("brand_approved", true);
-  if (productError || !products || products.length !== productIds.length) {
-    throw new Error("A product in your bag is no longer available. Refresh your bag and try again.");
-  }
-  const brandIds = [...new Set(products.map((product) => product.brand_application_id))];
-  const { data: profiles, error: profileError } = await supabaseAdmin.from("brand_shipping_profiles")
-    .select("brand_application_id, origin_pin_code, return_pin_code, pickup_address, return_address, parcel_weight_grams")
-    .in("brand_application_id", brandIds);
-  if (profileError || !profiles) throw new Error("Brand shipping details could not be loaded.");
-  const profileByBrand = new Map(profiles.map((profile) => [profile.brand_application_id, profile]));
-  const brandByProduct = new Map(products.map((product) => [product.id, product.brand_application_id]));
-  const quantityByBrand = new Map<string, number>();
-  for (const item of items) {
-    const brandId = brandByProduct.get(item.productId);
-    if (!brandId) throw new Error("A product in your bag is no longer available.");
-    quantityByBrand.set(brandId, (quantityByBrand.get(brandId) ?? 0) + item.quantity);
-  }
-
-  const lines: ShadowfaxQuoteLine[] = [];
-  for (const [brandApplicationId, quantity] of quantityByBrand) {
-    const profile = profileByBrand.get(brandApplicationId);
-    if (!profile?.origin_pin_code) throw new Error("A brand needs to complete its shipping profile before checkout.");
-    if (profile.return_address?.trim() &&
-        profile.return_address.trim().toLowerCase() !== (profile.pickup_address ?? "").trim().toLowerCase() &&
-        !profile.return_pin_code) {
-      throw new Error("A brand's separate return address needs a return PIN code before this route can be checked.");
-    }
-    const returnPinCode = profile.return_pin_code ?? profile.origin_pin_code;
-    const weightGrams = Number(profile.parcel_weight_grams ?? 500) * quantity;
-    if (!Number.isFinite(weightGrams) || weightGrams <= 0 || weightGrams > 30_000) {
-      throw new Error("A brand parcel exceeds Shadowfax's 30 kg quoting limit. Contact OFFFEED support for this order.");
-    }
-    const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/functions/v1/shadowfax-staging`, {
-      method: "POST",
-      headers: {
-        apikey: supabaseAnonKey,
-        "Content-Type": "application/json",
-        "x-offfeed-internal": serviceRoleKey,
-      },
-      body: JSON.stringify({
-        action: "quote",
-        pickupPinCode: profile.origin_pin_code,
-        returnPinCode,
-        deliveryPinCode,
-        weightGrams,
-      }),
-      signal: AbortSignal.timeout(25_000),
-    });
-    const result = await response.json().catch(() => null) as {
-      quote?: { zone?: string | null; baseCharge?: number; gst?: number; totalCharge?: number };
-      error?: string;
-    } | null;
-    if (!response.ok || !result?.quote ||
-        !Number.isFinite(result.quote.baseCharge) || !Number.isFinite(result.quote.gst) ||
-        !Number.isFinite(result.quote.totalCharge)) {
-      throw new Error(result?.error ?? "Shadowfax couldn't quote shipping for one of the parcels. Please check the delivery PIN and try again.");
-    }
-    lines.push({
-      brandApplicationId,
-      originPinCode: profile.origin_pin_code,
-      weightGrams,
-      baseChargePaise: Math.round(Number(result.quote.baseCharge) * 100),
-      gstPaise: Math.round(Number(result.quote.gst) * 100),
-      totalChargePaise: Math.round(Number(result.quote.totalCharge) * 100),
-      zone: result.quote.zone ?? null,
-    });
-  }
-  return lines;
-}
-
 async function razorpayRequest<T>(path: string, method: "GET" | "POST", payload?: Record<string, unknown>): Promise<T> {
   const { keyId, keySecret } = getRazorpayConfig();
   const authorization = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
@@ -209,6 +119,7 @@ export const createOfffeedRazorpayOrder = createServerFn({ method: "POST" })
       throw new Error("The checkout amount could not be confirmed. Please refresh your bag and try again.");
     }
 
+    const { quoteShadowfaxShipping } = await import("@/lib/shadowfax.server");
     const quoteLines = await quoteShadowfaxShipping(data.items.map(({ productId, quantity }) => ({ productId, quantity })), data.pinCode);
     const customerShippingPaise = Number(session.amount_paise) < 99900
       ? quoteLines.reduce((sum, line) => sum + line.totalChargePaise, 0)
@@ -312,46 +223,10 @@ export const verifyOfffeedRazorpayPayment = createServerFn({ method: "POST" })
     }
     await notifyBrands(finalized.filter((order) => order.newly_created).map((order) => order.order_id));
     // The payment and orders are already final. A carrier outage must not turn a captured payment into a client error.
+    const { bookShadowfaxForPaidSession } = await import("@/lib/shadowfax.server");
     await bookShadowfaxForPaidSession(data.sessionId);
     return finalized.map(({ newly_created: _newlyCreated, ...order }) => order);
   });
-
-async function bookShadowfaxForPaidSession(sessionId: string) {
-  const supabaseUrl = process.env["SUPABASE_URL"];
-  const supabaseAnonKey = process.env["SUPABASE_ANON_KEY"] ?? process.env["SUPABASE_PUBLISHABLE_KEY"];
-  const serviceRoleKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
-    console.error("[shadowfax] Paid order saved; server-to-server booking is not configured.");
-    return;
-  }
-  try {
-    const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/functions/v1/shadowfax-staging`, {
-      method: "POST",
-      headers: {
-        apikey: supabaseAnonKey,
-        "Content-Type": "application/json",
-        "x-offfeed-internal": serviceRoleKey,
-      },
-      body: JSON.stringify({ action: "book", sessionId }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    const result = await response.json().catch(() => null) as {
-      shipments?: Array<{ status?: string; error?: string; brandApplicationId?: string }>;
-      error?: string;
-    } | null;
-    if (!response.ok || result?.error) {
-      console.error("[shadowfax] Paid order saved; shipment booking needs attention.", result?.error ?? response.status);
-      return;
-    }
-    for (const shipment of result?.shipments ?? []) {
-      if (shipment.status !== "booked") {
-        console.error("[shadowfax] Shipment needs reconciliation.", shipment.brandApplicationId ?? "brand", shipment.error ?? shipment.status);
-      }
-    }
-  } catch (error) {
-    console.error("[shadowfax] Paid order saved; shipment booking response was unavailable.", error instanceof Error ? error.message : "unknown error");
-  }
-}
 
 async function notifyBrands(orderIds: string[]) {
   if (!orderIds.length) return;
