@@ -71,7 +71,8 @@ async function fetchPincodeServices(
   service: ForwardService,
   pincode: string,
   leg: "brand pickup" | "brand return" | "customer delivery",
-) {
+  allowStaging503 = false,
+): Promise<string[] | null> {
   const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
@@ -103,6 +104,9 @@ async function fetchPincodeServices(
       continue;
     }
     if (response.status === 503) {
+      if (allowStaging503 && leg === "brand return" && SHADOWFAX_BASE_URL.includes(".staging.")) {
+        return null;
+      }
       throw new Error("Shadowfax staging is unavailable for the " + leg + " check (HTTP 503 after 3 attempts). Please try again later.");
     }
     throw new Error("Shadowfax staging " + leg + " check failed (HTTP " + response.status + ").");
@@ -164,12 +168,16 @@ export async function quoteShadowfaxShipping(
 
     const [pickupServices, returnServices, deliveryServices] = await Promise.all([
       fetchPincodeServices(token, "seller_pickup", originPinCode, "brand pickup"),
-      fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return"),
+      fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return", true),
       fetchPincodeServices(token, "customer_delivery", deliveryPinCode, "customer delivery"),
     ]);
-    if (!pickupServices.length) throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
-    if (!returnServices.length) throw new Error("Shadowfax staging cannot return a parcel to a brand's return PIN.");
-    if (!deliveryServices.length) throw new Error("Shadowfax staging cannot deliver to this customer PIN.");
+    if (!pickupServices?.length) throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
+    if (returnServices === null) {
+      console.warn("[shadowfax] Staging return serviceability returned HTTP 503 after retries; continuing the test quote. Shadowfax will validate the return leg when the staging booking is attempted.");
+    } else if (!returnServices.length) {
+      throw new Error("Shadowfax staging cannot return a parcel to a brand's return PIN.");
+    }
+    if (!deliveryServices?.length) throw new Error("Shadowfax staging cannot deliver to this customer PIN.");
 
     const rateResponse = await fetch(new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL), {
       method: "POST",
