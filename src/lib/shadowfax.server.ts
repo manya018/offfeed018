@@ -66,19 +66,49 @@ function safeDate(value: unknown) {
   return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : null;
 }
 
-async function fetchPincodeServices(token: string, service: ForwardService, pincode: string) {
+async function fetchPincodeServices(
+  token: string,
+  service: ForwardService,
+  pincode: string,
+  leg: "brand pickup" | "brand return" | "customer delivery",
+) {
   const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { Authorization: "Token " + token, Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-  });
-  const payload = await response.json().catch(() => null) as unknown;
-  if (!response.ok) throw new Error("Shadowfax staging serviceability failed (HTTP " + response.status + ").");
-  if (!Array.isArray(payload)) throw new Error("Shadowfax staging returned an unexpected serviceability response.");
-  return (payload as ServiceabilityRow[]).find((row) => Number(row.code) === Number(pincode))?.services ?? [];
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        headers: { Authorization: "Token " + token, Accept: "application/json" },
+        signal: AbortSignal.timeout(12_000),
+      });
+    } catch {
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        continue;
+      }
+      throw new Error("Shadowfax staging could not be reached for the " + leg + " check. Please retry shortly.");
+    }
+
+    const payload = await response.json().catch(() => null) as unknown;
+    if (response.ok) {
+      if (!Array.isArray(payload)) throw new Error("Shadowfax staging returned an unexpected serviceability response for the " + leg + " check.");
+      return (payload as ServiceabilityRow[]).find((row) => Number(row.code) === Number(pincode))?.services ?? [];
+    }
+
+    if (response.status === 503 && attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+      continue;
+    }
+    if (response.status === 503) {
+      throw new Error("Shadowfax staging is unavailable for the " + leg + " check (HTTP 503 after 3 attempts). Please try again later.");
+    }
+    throw new Error("Shadowfax staging " + leg + " check failed (HTTP " + response.status + ").");
+  }
+
+  throw new Error("Shadowfax staging could not complete the " + leg + " check.");
 }
 
 export async function quoteShadowfaxShipping(
@@ -133,9 +163,9 @@ export async function quoteShadowfaxShipping(
     }
 
     const [pickupServices, returnServices, deliveryServices] = await Promise.all([
-      fetchPincodeServices(token, "seller_pickup", originPinCode),
-      fetchPincodeServices(token, "seller_delivery", returnPinCode),
-      fetchPincodeServices(token, "customer_delivery", deliveryPinCode),
+      fetchPincodeServices(token, "seller_pickup", originPinCode, "brand pickup"),
+      fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return"),
+      fetchPincodeServices(token, "customer_delivery", deliveryPinCode, "customer delivery"),
     ]);
     if (!pickupServices.length) throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
     if (!returnServices.length) throw new Error("Shadowfax staging cannot return a parcel to a brand's return PIN.");
