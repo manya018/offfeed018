@@ -104,7 +104,7 @@ async function fetchPincodeServices(
       continue;
     }
     if (response.status === 503) {
-      if (allowStaging503 && leg === "brand return" && SHADOWFAX_BASE_URL.includes(".staging.")) {
+      if (allowStaging503 && leg !== "customer delivery" && SHADOWFAX_BASE_URL.includes(".staging.")) {
         return null;
       }
       throw new Error("Shadowfax staging is unavailable for the " + leg + " check (HTTP 503 after 3 attempts). Please try again later.");
@@ -167,11 +167,15 @@ export async function quoteShadowfaxShipping(
     }
 
     const [pickupServices, returnServices, deliveryServices] = await Promise.all([
-      fetchPincodeServices(token, "seller_pickup", originPinCode, "brand pickup"),
+      fetchPincodeServices(token, "seller_pickup", originPinCode, "brand pickup", true),
       fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return", true),
       fetchPincodeServices(token, "customer_delivery", deliveryPinCode, "customer delivery"),
     ]);
-    if (!pickupServices?.length) throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
+    if (pickupServices === null) {
+      console.warn("[shadowfax] Staging pickup serviceability returned HTTP 503 after retries; continuing the test quote. Shadowfax will validate pickup when the staging booking is attempted.");
+    } else if (!pickupServices.length) {
+      throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
+    }
     if (returnServices === null) {
       console.warn("[shadowfax] Staging return serviceability returned HTTP 503 after retries; continuing the test quote. Shadowfax will validate the return leg when the staging booking is attempted.");
     } else if (!returnServices.length) {
