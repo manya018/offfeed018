@@ -14,6 +14,7 @@ type ShadowfaxQuoteLine = {
   gstPaise: number;
   totalChargePaise: number;
   zone: string | null;
+  rateLookupUnavailable?: true;
 };
 type BrandOrder = {
   id: string;
@@ -118,6 +119,7 @@ async function fetchPincodeServices(
 export async function quoteShadowfaxShipping(
   items: Array<{ productId: string; quantity: number }>,
   deliveryPinCode: string,
+  allowStagingRateUnavailable = false,
 ): Promise<ShadowfaxQuoteLine[]> {
   const token = getShadowfaxToken();
   if (!PIN_CODE.test(deliveryPinCode)) throw new Error("Enter a valid six-digit delivery PIN code.");
@@ -203,7 +205,23 @@ export async function quoteShadowfaxShipping(
       signal: AbortSignal.timeout(12_000),
     });
     const rate = await rateResponse.json().catch(() => null) as RateQuote | null;
-    if (!rateResponse.ok) throw new Error("Shadowfax staging rate lookup failed (HTTP " + rateResponse.status + ").");
+    if (!rateResponse.ok) {
+      if (rateResponse.status === 503 && allowStagingRateUnavailable && SHADOWFAX_BASE_URL.includes(".staging.")) {
+        console.warn("[shadowfax] Staging rate lookup returned HTTP 503; the customer has free shipping at this order value, so checkout continues without inventing a courier rate.");
+        lines.push({
+          brandApplicationId,
+          originPinCode,
+          weightGrams,
+          baseChargePaise: 0,
+          gstPaise: 0,
+          totalChargePaise: 0,
+          zone: null,
+          rateLookupUnavailable: true,
+        });
+        continue;
+      }
+      throw new Error("Shadowfax staging rate lookup failed (HTTP " + rateResponse.status + ").");
+    }
     const base = Number(rate?.shipping_rate);
     const gst = Number(rate?.gst);
     if (rate?.message !== "Success" || !Number.isFinite(base) || !Number.isFinite(gst) || base < 0 || gst < 0) {
