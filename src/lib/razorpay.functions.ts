@@ -120,7 +120,11 @@ export const createOfffeedRazorpayOrder = createServerFn({ method: "POST" })
     }
 
     const { quoteShadowfaxShipping } = await import("@/lib/shadowfax.server");
-    const quoteLines = await quoteShadowfaxShipping(data.items.map(({ productId, quantity }) => ({ productId, quantity })), data.pinCode);
+    const quoteLines = await quoteShadowfaxShipping(
+      data.items.map(({ productId, quantity }) => ({ productId, quantity })),
+      data.pinCode,
+      Number(session.amount_paise) >= 99900,
+    );
     const customerShippingPaise = Number(session.amount_paise) < 99900
       ? quoteLines.reduce((sum, line) => sum + line.totalChargePaise, 0)
       : 0;
