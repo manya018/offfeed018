@@ -1,6 +1,6 @@
-# Shadowfax staging shipping integration
+# Shadowfax shipping integration
 
-OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after captured prepaid payment, and delivery status callbacks. Razorpay is still test mode only.
+OFFFEED can use Shadowfax staging or production for checkout serviceability and rates. Set `SHADOWFAX_PRODUCTION_TOKEN` to select production automatically; `SHADOWFAX_ENVIRONMENT=staging` explicitly keeps staging selected. Production shipment booking is skipped unless `RAZORPAY_MODE=live`, so test payments cannot trigger real pickups. Razorpay is currently test mode only.
 
 ## Checkout and booking flow
 
@@ -10,12 +10,12 @@ OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after
 - Booking fails closed for incomplete address details, parcels over 30 kg, and parcels valued at ₹50,000 or more because e-way bill capture is not implemented.
 - Tracking callbacks update the order's shipped, out-for-delivery, delivered, cancelled or returned state. Events are deduplicated.
 
-## Required staging setup
+## Environment setup
 
-- Keep `SHADOWFAX_TEST_TOKEN` as a server-side Edge Function secret.
+- Keep `SHADOWFAX_TEST_TOKEN` and `SHADOWFAX_PRODUCTION_TOKEN` as server-side secrets. Never expose either to the browser.
 - Add a separate random `SHADOWFAX_WEBHOOK_SECRET` as an Edge Function secret.
 - In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. Shadowfax's default callback body needs no OFFFEED-specific action field; the function routes and authenticates it by the static Authorization secret and accepts Shadowfax's documented event fields. Keep the secret private.
-- Configure this callback in Shadowfax staging; do not use production credentials or endpoints.
+- Configure the callback for the environment being used. The callback endpoint authenticates status events with `SHADOWFAX_WEBHOOK_SECRET`.
 - Every approved brand needs correct pickup/return PINs, address, contact, and parcel weight. A separate return address needs its own PIN.
 - Shadowfax selects the service mode for the account and route. The quote uses the assigned rate card; there is no manual Regular/Surface selection.
 
@@ -25,7 +25,7 @@ OFFFEED uses Shadowfax staging for checkout quotes, forward parcel booking after
 - Returns are not automatically booked as Shadowfax reverse pickups.
 - An uncertain booking result is saved for manual reconciliation and must not be retried blindly.
 - If Shadowfax does not return a promised date, the order has no delivery estimate.
-- This implementation is staging-only. Production needs approved production credentials, wallet funding, callback registration, and a separate readiness review.
+- Production quotes use the production token and API host when configured. Live shipment booking still requires Razorpay live credentials and mode, production wallet funding, and a production callback/readiness check. Do not enable live booking while Razorpay remains in test mode.
 
 ## Migrations
 
