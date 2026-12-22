@@ -34,3 +34,4 @@ Apply these migrations in order before using the flow:
 1. `20261215120000_add_shadowfax_checkout_quotes.sql`
 2. `20261215130000_add_brand_return_pin.sql`
 3. `20261215140000_add_shadowfax_shipments_and_tracking.sql`
+4. `20261222110000_add_shadowfax_return_pickups.sql`
