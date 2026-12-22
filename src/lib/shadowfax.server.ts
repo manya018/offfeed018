@@ -4,6 +4,15 @@ const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api/";
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
+const SHADOWFAX_SERVICE_TIER: Record<ForwardService, string> = {
+  seller_pickup: "Surface_Mkt",
+  seller_delivery: "Surface_RTS",
+  customer_delivery: "Surface",
+};
+function hasConfiguredServiceTier(service: ForwardService, tiers: string[]) {
+  const required = SHADOWFAX_SERVICE_TIER[service].toLowerCase();
+  return tiers.some((tier) => tier.toLowerCase() === required);
+}
 type ServiceabilityRow = { code: number; services: string[] };
 type RateQuote = { message?: string; zone?: string | null; shipping_rate?: string | null; gst?: string | null };
 type ShadowfaxQuoteLine = {
@@ -86,7 +95,7 @@ async function fetchPincodeServices(
       });
     } catch {
       if (attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
         continue;
       }
       throw new Error("Shadowfax staging could not be reached for the " + leg + " check. Please retry shortly.");
@@ -98,8 +107,8 @@ async function fetchPincodeServices(
       return (payload as ServiceabilityRow[]).find((row) => Number(row.code) === Number(pincode))?.services ?? [];
     }
 
-    if (response.status === 503 && attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+    if ([429, 500, 503].includes(response.status) && attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
       continue;
     }
     if (response.status === 503) {
@@ -167,9 +176,9 @@ export async function quoteShadowfaxShipping(
       fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return"),
       fetchPincodeServices(token, "customer_delivery", deliveryPinCode, "customer delivery"),
     ]);
-    if (!pickupServices.length) throw new Error("Shadowfax staging cannot pick up from a brand's dispatch PIN.");
-    if (!returnServices.length) throw new Error("Shadowfax staging cannot return a parcel to a brand's return PIN.");
-    if (!deliveryServices.length) throw new Error("Shadowfax staging cannot deliver to this customer PIN.");
+    if (!hasConfiguredServiceTier("seller_pickup", pickupServices)) throw new Error("Shadowfax staging does not support the Surface marketplace pickup tier at this brand's dispatch PIN.");
+    if (!hasConfiguredServiceTier("seller_delivery", returnServices)) throw new Error("Shadowfax staging does not support the Surface return tier at this brand's return PIN.");
+    if (!hasConfiguredServiceTier("customer_delivery", deliveryServices)) throw new Error("Shadowfax staging does not support the Surface delivery tier at this customer PIN.");
 
     let rateResponse: Response | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -191,13 +200,13 @@ export async function quoteShadowfaxShipping(
         });
       } catch {
         if (attempt < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+          await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
           continue;
         }
         throw new Error("Shadowfax staging rate lookup could not be reached after 3 attempts.");
       }
-      if (rateResponse.status !== 503 || attempt === 2) break;
-      await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+      if (![429, 500, 503].includes(rateResponse.status) || attempt === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
     }
     if (!rateResponse) throw new Error("Shadowfax staging rate lookup could not be reached.");
     const rate = await rateResponse.json().catch(() => null) as RateQuote | null;
