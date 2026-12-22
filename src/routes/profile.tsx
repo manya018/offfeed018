@@ -26,6 +26,8 @@ function ProfilePage() {
   const [returnEvidence, setReturnEvidence] = useState("");
   const [returnPhotoFiles, setReturnPhotoFiles] = useState<File[]>([]);
   const [returnBusy, setReturnBusy] = useState(false);
+  const [returnProgress, setReturnProgress] = useState("");
+  const [returnFormError, setReturnFormError] = useState("");
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressEditorOpen, setAddressEditorOpen] = useState(false);
   const [addressSaving, setAddressSaving] = useState(false);
@@ -342,20 +344,30 @@ function ProfilePage() {
           {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();
-              if (!user) return;
+              setReturnFormError("");
+              if (!user) {
+                setReturnFormError("Please sign in again before submitting the return.");
+                return;
+              }
               if (returnPhotoFiles.length < 2 || returnPhotoFiles.length > 6) {
-                toast.error("Upload between 2 and 6 photos of the item you received.");
+                const message = "Upload between 2 and 6 photos of the item you received.";
+                setReturnFormError(message);
+                toast.error(message);
                 return;
               }
               if (returnPhotoFiles.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024)) {
-                toast.error("Use JPG, PNG or WebP photos, each no larger than 12 MB.");
+                const message = "Use JPG, PNG or WebP photos, each no larger than 12 MB.";
+                setReturnFormError(message);
+                toast.error(message);
                 return;
               }
               setReturnBusy(true);
+              setReturnProgress("Preparing your photos…");
               const uploadedPaths: string[] = [];
               let requestCreated = false;
               try {
-                for (const file of returnPhotoFiles) {
+                for (const [index, file] of returnPhotoFiles.entries()) {
+                  setReturnProgress(`Uploading photo ${index + 1} of ${returnPhotoFiles.length}…`);
                   const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
                   const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
                   const { error: uploadError } = await supabase.storage.from(EVIDENCE_BUCKET).upload(path, file, {
@@ -365,6 +377,7 @@ function ProfilePage() {
                   if (uploadError) throw new Error("A return photo couldn't be uploaded. Please try again.");
                   uploadedPaths.push(path);
                 }
+                setReturnProgress("Saving your return request…");
                 await submitReturnEvidence({ data: {
                   orderId: order.id,
                   reason: returnReason as "defective_damaged" | "wrong_item_colour" | "not_as_described" | "size_fit" | "other",
@@ -381,8 +394,10 @@ function ProfilePage() {
                 if (!requestCreated && uploadedPaths.length) {
                   await supabase.storage.from(EVIDENCE_BUCKET).remove(uploadedPaths);
                 }
-                toast.error(cause instanceof Error ? cause.message : "Could not submit the return request. Please try again.");
-              } finally { setReturnBusy(false); }
+                const message = cause instanceof Error ? cause.message : "Could not submit the return request. Please try again.";
+                setReturnFormError(message);
+                toast.error(message);
+              } finally { setReturnBusy(false); setReturnProgress(""); }
             }}>
               <label className="block text-sm font-medium" htmlFor={`return-reason-${order.id}`}>Reason for return</label>
               <select id={`return-reason-${order.id}`} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">
@@ -414,7 +429,9 @@ function ProfilePage() {
               <label className="block text-sm font-medium" htmlFor={`return-evidence-${order.id}`}>Additional evidence link (optional)</label>
               <input id={`return-evidence-${order.id}`} type="url" value={returnEvidence} onChange={(event) => setReturnEvidence(event.target.value)} maxLength={2048} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" placeholder="https://…"/>
               <p className="text-xs text-muted-foreground">OFFFEED securely stores your photos for the brand's review. Submitting a return request does not issue a refund automatically.</p>
-              <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={returnBusy}>{returnBusy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : null}{returnBusy ? "Submitting…" : "Submit return request"}</Button><Button type="button" variant="outline" onClick={() => setReturnOrderId("")}>Cancel</Button></div>
+              {returnFormError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{returnFormError}</p>}
+              {returnBusy && <p role="status" className="text-sm text-muted-foreground">{returnProgress || "Submitting your request…"}</p>}
+              <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={returnBusy}>{returnBusy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : null}{returnBusy ? (returnProgress || "Submitting…") : "Submit return request"}</Button><Button type="button" variant="outline" onClick={() => setReturnOrderId("")}>Cancel</Button></div>
               {returnPhotoFiles.length < 2 && <p className="text-xs text-muted-foreground">Add at least 2 photos to submit a return request.</p>}
             </form> : <Button variant="outline" onClick={() => { setReturnOrderId(order.id); setReturnReason("size_fit"); setReturnDetails(""); setReturnEvidence(""); setReturnPhotoFiles([]); }}>Request a return</Button>}
           </div>}</article>)}</div>}
