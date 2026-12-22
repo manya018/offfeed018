@@ -8,14 +8,14 @@ OFFFEED can use Shadowfax staging or production for checkout serviceability and 
 - Shadowfax's account rate card returns a quote per brand parcel, including GST. At a combined product subtotal below ₹999, the customer pays the quoted shipping. At ₹999 or more the customer pays no shipping; the quotes are retained per brand parcel for settlement accounting.
 - After Razorpay verifies and captures payment, OFFFEED creates one prepaid Shadowfax shipment per brand parcel. COD is always zero. The AWB and promised delivery date are saved to the order.
 - Booking fails closed for incomplete address details, parcels over 30 kg, and parcels valued at ₹50,000 or more because e-way bill capture is not implemented.
-- Tracking callbacks update the order's shipped, out-for-delivery, delivered, cancelled or returned state. Events are deduplicated.
+- Tracking callbacks update the order's shipped, out-for-delivery, delivered, cancelled or returned state. Events are deduplicated. The callback uses a separate webhook secret (never a Shadowfax API token), accepts both staging and production events, and is served by the HTTPS Edge Function URL above.
 
 ## Environment setup
 
 - Keep `SHADOWFAX_TEST_TOKEN` and `SHADOWFAX_PRODUCTION_TOKEN` as server-side secrets. Never expose either to the browser.
-- Add a separate random `SHADOWFAX_WEBHOOK_SECRET` as an Edge Function secret.
-- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` as the callback URL and configure the Authorization header as `Bearer <same secret>`. Shadowfax's default callback body needs no OFFFEED-specific action field; the function routes and authenticates it by the static Authorization secret and accepts Shadowfax's documented event fields. Keep the secret private.
-- Configure the callback for the environment being used. The callback endpoint authenticates status events with `SHADOWFAX_WEBHOOK_SECRET`.
+- Add separate random `SHADOWFAX_STAGING_WEBHOOK_SECRET` and `SHADOWFAX_PRODUCTION_WEBHOOK_SECRET` Edge Function secrets. The legacy `SHADOWFAX_WEBHOOK_SECRET` remains accepted temporarily for existing setups. Never use either Shadowfax API token as a webhook secret.
+- In Shadowfax 360, register `https://wrqkpxvbbdsvfgvisyte.supabase.co/functions/v1/shadowfax-staging` in both the Staging and Production callback sections for forward orders. This callback only authenticates and stores status events, so the same HTTPS endpoint safely handles both environments; it does not make outbound Shadowfax API calls.
+- Set each environment's Authorization value to `Bearer <its matching webhook secret>`. Shadowfax's default callback payload needs no OFFFEED-specific action field. Keep both secrets private. The Edge Function must be deployed and those secrets must be configured before saving the webhook.
 - Every approved brand needs correct pickup/return PINs, address, contact, and parcel weight. A separate return address needs its own PIN.
 - Shadowfax selects the service mode for the account and route. The quote uses the assigned rate card; there is no manual Regular/Surface selection.
 
