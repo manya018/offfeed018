@@ -1,6 +1,21 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api/";
+type ShadowfaxEnvironment = "staging" | "production";
+
+const SHADOWFAX_BASE_URL: Record<ShadowfaxEnvironment, string> = {
+  staging: "https://dale.staging.shadowfax.in/api/",
+  production: "https://dale.shadowfax.in/api/",
+};
+
+function getShadowfaxEnvironment(): ShadowfaxEnvironment {
+  const configured = process.env["SHADOWFAX_ENVIRONMENT"]?.trim().toLowerCase();
+  if (configured === "staging" || configured === "production") return configured;
+  return process.env["SHADOWFAX_PRODUCTION_TOKEN"]?.trim() ? "production" : "staging";
+}
+
+function getShadowfaxBaseUrl() {
+  return SHADOWFAX_BASE_URL[getShadowfaxEnvironment()];
+}
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
@@ -60,8 +75,11 @@ type ShipmentReply = {
 };
 
 function getShadowfaxToken() {
-  const token = process.env["SHADOWFAX_TEST_TOKEN"];
-  if (!token) throw new Error("Shadowfax staging is not configured on the server.");
+  const environment = getShadowfaxEnvironment();
+  const token = environment === "production"
+    ? process.env["SHADOWFAX_PRODUCTION_TOKEN"]
+    : process.env["SHADOWFAX_TEST_TOKEN"];
+  if (!token) throw new Error("Shadowfax " + environment + " is not configured on the server.");
   return token;
 }
 
@@ -81,7 +99,7 @@ async function fetchPincodeServices(
   pincode: string,
   leg: "brand pickup" | "brand return" | "customer delivery",
 ): Promise<string[]> {
-  const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
+  const url = new URL("v1/clients/serviceability/", getShadowfaxBaseUrl());
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
 
@@ -183,7 +201,7 @@ export async function quoteShadowfaxShipping(
     let rateResponse: Response | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        rateResponse = await fetch(new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL), {
+        rateResponse = await fetch(new URL("v1/clients/rate_calculator/", getShadowfaxBaseUrl()), {
           method: "POST",
           headers: {
             Authorization: "Token " + token,
@@ -234,6 +252,11 @@ export async function quoteShadowfaxShipping(
 
 export async function bookShadowfaxForPaidSession(sessionId: string) {
   try {
+    const environment = getShadowfaxEnvironment();
+    if (environment === "production" && process.env["RAZORPAY_MODE"] !== "live") {
+      console.error("[shadowfax] Production shipment booking skipped until Razorpay is in live mode.");
+      return;
+    }
     const token = getShadowfaxToken();
     const { data: session, error: sessionError } = await supabaseAdmin.from("offfeed_payment_sessions")
       .select("id,status,order_ids,delivery_address,destination_pin_code")
@@ -383,7 +406,7 @@ export async function bookShadowfaxForPaidSession(sessionId: string) {
       };
 
       try {
-        const response = await fetch(new URL("v3/clients/orders/", SHADOWFAX_BASE_URL), {
+        const response = await fetch(new URL("v3/clients/orders/", getShadowfaxBaseUrl()), {
           method: "POST",
           headers: {
             Authorization: "Token " + token,
