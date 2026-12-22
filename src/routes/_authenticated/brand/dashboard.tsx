@@ -1001,11 +1001,34 @@ function BrandReturnsSection() {
         p_response: (responses[item.id] ?? "").trim(),
       });
       if (error) throw error;
-      toast.success(decision === "approved" ? "Return request approved." : "Return request sent to OFFFEED for admin review.");
+      if (decision === "approved") {
+        const { data, error: pickupError } = await supabase.functions.invoke("shadowfax-staging", {
+          body: { action: "book-return", returnId: item.id },
+        });
+        if (pickupError || data?.error) {
+          toast.error("Return approved, but pickup not booked: " + (data?.error || pickupError?.message || "Please retry."));
+        } else {
+          toast.success("Return approved. Shadowfax pickup booked · AWB " + data.awbNumber + ".");
+        }
+      } else {
+        toast.success("Return request sent to OFFFEED for admin review.");
+      }
       await loadReturns();
     } catch (error) {
       console.error("Return review failed:", error);
       toast.error(error instanceof Error ? error.message : "Could not update this return request.");
+    } finally { setBusyId(""); }
+  };
+  const retryReturnPickup = async (item: any) => {
+    setBusyId(item.id);
+    try {
+      const { data, error } = await supabase.functions.invoke("shadowfax-staging", { body: { action: "book-return", returnId: item.id } });
+      if (error || data?.error) throw new Error(data?.error || error?.message || "Could not book this pickup.");
+      toast.success("Shadowfax pickup booked · AWB " + data.awbNumber + ".");
+      await loadReturns();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not retry this pickup.");
+      await loadReturns();
     } finally { setBusyId(""); }
   };
   const reasonLabels: Record<string, string> = {
@@ -1014,7 +1037,7 @@ function BrandReturnsSection() {
   };
   return <section className="border-b border-border/70 py-8" aria-labelledby="brand-returns-heading">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary">AFTER-SALES</p><h2 id="brand-returns-heading" className="mt-2 font-display text-3xl">Returns & requests</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Review customer return requests for your orders. Refunds are not issued automatically from this screen.</p></div>
+      <div><p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary">AFTER-SALES</p><h2 id="brand-returns-heading" className="mt-2 font-display text-3xl">Returns & requests</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Approve a return to book a Shadowfax pickup from the customer back to your saved return address. Refunds are handled separately.</p></div>
       <Button variant="outline" size="sm" onClick={() => void loadReturns()} disabled={loading}><RefreshCw className={loading ? "animate-spin" : ""}/>Refresh</Button>
     </div>
     {loading ? <p className="mt-5 text-sm text-muted-foreground">Loading return requests…</p> : returns.length === 0 ? <p className="mt-5 rounded-lg border border-dashed border-border/80 px-5 py-7 text-sm text-muted-foreground">No return requests found. If a customer has submitted one, confirm the returns migration is applied to the live database.</p> : <div className="mt-5 grid gap-4">
@@ -1025,6 +1048,9 @@ function BrandReturnsSection() {
         <ReturnDisputeViewer orderId={item.order_id} open={viewerOrderId === item.order_id} onToggle={() => setViewerOrderId((current) => (current === item.order_id ? "" : item.order_id))} />
 
         {item.brand_response && <p className="mt-3 text-sm text-muted-foreground">Your response: {item.brand_response}</p>}
+        {item.return_tracking_number && <div className="mt-3 rounded-lg bg-muted/50 p-3 text-sm"><p><strong>Shadowfax return AWB:</strong> {item.return_tracking_number}</p>{item.shadowfax_return_status_display && <p className="mt-1 text-muted-foreground">Status: {item.shadowfax_return_status_display}{item.return_tracking_location ? " · " + item.return_tracking_location : ""}</p>}</div>}
+        {item.shadowfax_return_failure_message && <p className="mt-3 text-sm text-destructive">{item.shadowfax_return_failure_message}</p>}
+        {item.status === "approved" && item.shadowfax_return_booking_status === "rejected" && <Button className="mt-3" variant="outline" disabled={busyId === item.id} onClick={() => void retryReturnPickup(item)}>{busyId === item.id ? <LoaderCircle className="animate-spin"/> : <RefreshCw/>}Retry Shadowfax pickup</Button>}
         {item.status === "requested" && <div className="mt-4 space-y-3"><label className="block text-sm font-medium" htmlFor={`return-response-${item.id}`}>Response to customer (optional)</label><Textarea id={`return-response-${item.id}`} value={responses[item.id] ?? ""} onChange={(event) => setResponses((old) => ({ ...old, [item.id]: event.target.value }))} maxLength={2000} placeholder="Add a short explanation…" /><div className="flex flex-wrap gap-2"><Button disabled={busyId === item.id} onClick={() => void review(item, "approved")}>{busyId === item.id ? <LoaderCircle className="animate-spin"/> : <Check/>}Approve return</Button><Button variant="outline" disabled={busyId === item.id} onClick={() => void review(item, "rejected")}>Request admin review</Button></div></div>}
       </article>)}
     </div>}

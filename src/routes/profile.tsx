@@ -19,7 +19,7 @@ function ProfilePage() {
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; updated_at: string }>>([]);
+  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; return_tracking_provider?: string; return_tracking_number?: string; return_tracking_url?: string; shadowfax_return_status_display?: string; return_tracking_location?: string; updated_at: string }>>([]);
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("size_fit");
   const [returnDetails, setReturnDetails] = useState("");
@@ -138,7 +138,7 @@ function ProfilePage() {
         const [orderResult, addressResult, returnResult] = await Promise.all([
           client.from("brand_orders").select("id,order_number,product_name,quantity,unit_price,status,payment_status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_provider,tracking_number,tracking_url,dispatched_at,delivered_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
           client.from("customer_addresses").select("id,label,line1,line2,city,state,pin_code,landmark,is_default").eq("user_id", currentUser.id).order("is_default", { ascending: false }).order("created_at", { ascending: false }),
-          client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
+          client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,return_tracking_provider,return_tracking_number,return_tracking_url,shadowfax_return_status_display,return_tracking_location,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
         ]);
         if (orderResult.error) console.error("Could not load order history", orderResult.error);
         else setOrders(orderResult.data ?? []);
@@ -338,7 +338,7 @@ function ProfilePage() {
                   : <p className="mt-2 text-sm text-muted-foreground">Courier tracking will appear here after dispatch.</p>}
               </div>
             </div>}
-            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {request.reason.replaceAll("_", " ")}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
+            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {request.reason.replaceAll("_", " ")}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
           {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();

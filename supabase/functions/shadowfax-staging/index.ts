@@ -298,7 +298,7 @@ async function processTrackingWebhook(admin: ReturnType<typeof createAdminClient
   if (awb) query = query.eq("awb_number", awb);
   else query = query.eq("client_order_id", clientOrderId);
   const { data: shipment } = await query.maybeSingle();
-  if (!shipment) return json({ ok: true, ignored: true });
+  if (!shipment) return await processReturnTracking(admin, payload, awb, clientOrderId, event, eventAt);
   const eventKeySource = [awb, clientOrderId, event, eventAt, payload.current_location ?? "", payload.comments ?? ""].join("|");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(eventKeySource));
   const eventKey = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -345,6 +345,118 @@ async function processTrackingWebhook(admin: ReturnType<typeof createAdminClient
   return json({ ok: true });
 }
 
+
+type ReverseService = "customer_pickup" | "seller_delivery";
+function shadowfaxReverseConfig() {
+  const configured = (Deno.env.get("SHADOWFAX_ENVIRONMENT") ?? "").trim().toLowerCase();
+  const productionToken = Deno.env.get("SHADOWFAX_PRODUCTION_TOKEN")?.trim() ?? "";
+  const stagingToken = Deno.env.get("SHADOWFAX_TEST_TOKEN")?.trim() ?? "";
+  const environment = configured === "production" || configured === "staging" ? configured : productionToken ? "production" : "staging";
+  return { environment, token: environment === "production" ? productionToken : stagingToken,
+    baseUrl: environment === "production" ? "https://dale.shadowfax.in/api/" : SHADOWFAX_BASE_URL };
+}
+function textAddress(value: unknown) {
+  if (!value || typeof value !== "object") return "";
+  const a = value as Record<string, unknown>;
+  return [a.line1, a.line2, a.landmark].filter((v) => typeof v === "string" && v.trim()).join(", ");
+}
+async function reverseServiceable(token: string, baseUrl: string, service: ReverseService, pin: string, tier: string) {
+  const url = new URL("v1/clients/serviceability/", baseUrl);
+  url.searchParams.set("service", service); url.searchParams.set("pincodes", pin);
+  const res = await fetchWithShadowfaxBackoff(url, { method: "GET", headers: { Authorization: "Token " + token, Accept: "application/json" } });
+  const data = await res.json().catch(() => null) as unknown;
+  if (!res.ok || !Array.isArray(data)) throw new Error("Shadowfax return route check failed (HTTP " + res.status + ").");
+  const tiers = (data as ServiceabilityRow[]).find((x) => Number(x.code) === Number(pin))?.services ?? [];
+  if (!tiers.some((x) => x.toLowerCase() === tier.toLowerCase())) throw new Error(service === "customer_pickup" ? "Shadowfax does not support reverse pickup at the customer PIN." : "Shadowfax does not support return delivery at the brand PIN.");
+}
+async function bookReturnPickup(admin: ReturnType<typeof createAdminClient>, userId: string, returnId: string) {
+  const config = shadowfaxReverseConfig();
+  if (!config.token) return json({ error: "Shadowfax token is missing for the selected environment." }, 503);
+  if (config.environment === "production" && (Deno.env.get("RAZORPAY_MODE") ?? "test").trim().toLowerCase() !== "live") return json({ error: "Production Shadowfax pickups require Razorpay live mode. Use staging to test." }, 409);
+  const { data: item } = await admin.from("order_returns").select("*").eq("id", returnId).maybeSingle();
+  if (!item || item.brand_user_id !== userId) return json({ error: "Return request was not found for this brand." }, 404);
+  if (item.status !== "approved") return json({ error: "Approve the return before booking its pickup." }, 409);
+  if (item.shadowfax_return_booking_status === "booked" && item.return_tracking_number) return json({ ok: true, alreadyBooked: true, awbNumber: item.return_tracking_number });
+  if (["booking", "unknown"].includes(item.shadowfax_return_booking_status)) return json({ error: "This booking may already have reached Shadowfax. Reconcile it before retrying." }, 409);
+  const clientOrderId = item.shadowfax_return_client_order_id || "OFF-RET-" + item.id.replace(/-/g, "").slice(0, 24);
+  const { data: claimed, error: claimError } = await admin.from("order_returns").update({
+    shadowfax_return_booking_status: "booking", shadowfax_return_client_order_id: clientOrderId, shadowfax_return_failure_message: null,
+  }).eq("id", item.id).eq("status", "approved").in("shadowfax_return_booking_status", ["not_requested", "rejected"]).select("id").maybeSingle();
+  if (claimError || !claimed) return json({ error: "Another booking is running, or this return cannot be retried yet." }, 409);
+  try {
+    const { data: order, error: oe } = await admin.from("brand_orders").select("id,brand_user_id,brand_application_id,customer_name,customer_phone,delivery_address,destination_pin_code,product_id,product_name,quantity,unit_price,selected_size,selected_color").eq("id", item.order_id).maybeSingle();
+    if (oe || !order || order.brand_user_id !== userId) throw new Error("The original order could not be verified.");
+    const { data: profile, error: pe } = await admin.from("brand_shipping_profiles").select("origin_pin_code,return_pin_code,pickup_contact_name,pickup_phone,pickup_address,return_address,parcel_weight_grams").eq("brand_application_id", order.brand_application_id).maybeSingle();
+    if (pe || !profile) throw new Error("The brand return address could not be loaded.");
+    const customerPin = String(order.destination_pin_code ?? ""), returnPin = String(profile.return_pin_code || profile.origin_pin_code || "");
+    const customerAddress = textAddress(order.delivery_address), returnAddress = String(profile.return_address || profile.pickup_address || "").trim();
+    const customerPhone = cleanPhone(order.customer_phone), sellerPhone = cleanPhone(profile.pickup_phone);
+    const customerCity = String((order.delivery_address as Record<string, unknown> | null)?.city ?? "").trim();
+    if (!PIN_CODE.test(customerPin) || !customerAddress || !customerCity || customerPhone.length < 10 || customerPhone.length > 14) throw new Error("Customer pickup address, city, or contact is incomplete.");
+    if (!PIN_CODE.test(returnPin) || !returnAddress || !profile.pickup_contact_name || sellerPhone.length < 10 || sellerPhone.length > 13) throw new Error("Brand return address or contact is incomplete.");
+    const weight = Number(profile.parcel_weight_grams ?? 500) * Number(order.quantity), value = Number(order.unit_price) * Number(order.quantity);
+    if (!Number.isFinite(weight) || weight <= 0 || weight > 30000) throw new Error("Return parcel must weigh 1 gram to 30 kg.");
+    if (!Number.isFinite(value) || value <= 0 || value >= 50000) throw new Error("This return needs e-way bill support before Shadowfax can book it.");
+    await Promise.all([
+      reverseServiceable(config.token, config.baseUrl, "customer_pickup", customerPin, "Surface"),
+      reverseServiceable(config.token, config.baseUrl, "seller_delivery", returnPin, "Surface_RTS"),
+    ]);
+    const address = order.delivery_address && typeof order.delivery_address === "object" ? order.delivery_address as Record<string, unknown> : {};
+    const response = await fetch(new URL("v1/clients/pickup/orders/", config.baseUrl), {
+      method: "POST", headers: { Authorization: "Token " + config.token, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        customer_details: { name: String(order.customer_name).slice(0, 100), contact: customerPhone, address: customerAddress, city: customerCity.slice(0, 50), state: String(address.state ?? "").slice(0, 40), pincode: Number(customerPin) },
+        return_details: { return_type: "seller", name: String(profile.pickup_contact_name).slice(0, 100), contact: sellerPhone, address: returnAddress, pincode: Number(returnPin) },
+        order_details: { client_order_id: clientOrderId, price: Math.round(value * 100) / 100, total_amount: Math.round(value * 100) / 100, actual_weight: weight / 1000, pickup_type: "surface" },
+        sku_details: [{ sku_name: String(order.product_name).slice(0, 160), sku_id: String(order.product_id ?? order.id).slice(0, 100), price: Number(order.unit_price), return_reason: String(item.reason).replaceAll("_", " "), additional_details: { quantity: Number(order.quantity), size: String(order.selected_size ?? ""), color: String(order.selected_color ?? "") } }],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const result = await response.json().catch(() => null) as ShadowfaxOrderResponse | null;
+    const awb = result?.message === "Success" ? result.data?.awb_number : undefined;
+    if (!response.ok || result?.message === "Failure") {
+      const uncertain = response.status >= 500;
+      const message = uncertain
+        ? "Shadowfax returned a server error while booking. The pickup may exist; reconcile before retrying."
+        : "Shadowfax rejected the return pickup (HTTP " + response.status + "). " + (typeof result?.errors === "string" ? result.errors.slice(0, 300) : "Check the return PINs and address.");
+      await admin.from("order_returns").update({ shadowfax_return_booking_status: uncertain ? "unknown" : "rejected", shadowfax_return_failure_message: message }).eq("id", item.id).eq("shadowfax_return_booking_status", "booking");
+      return json({ error: message }, uncertain ? 502 : 422);
+    }
+    if (!awb) {
+      await admin.from("order_returns").update({ shadowfax_return_booking_status: "unknown", shadowfax_return_failure_message: "Shadowfax may have created this pickup but returned no AWB. Reconcile before retrying." }).eq("id", item.id);
+      return json({ error: "Shadowfax may have created this pickup but returned no AWB. Reconcile before retrying." }, 502);
+    }
+    const { error: saveError } = await admin.from("order_returns").update({
+      shadowfax_return_booking_status: "booked", return_tracking_provider: "Shadowfax", return_tracking_number: awb,
+      shadowfax_return_status_code: result?.data?.status ?? "new", shadowfax_return_status_display: result?.data?.status_display ?? "New",
+      shadowfax_return_failure_message: null, return_tracking_updated_at: new Date().toISOString(),
+    }).eq("id", item.id).eq("shadowfax_return_booking_status", "booking");
+    if (saveError) {
+      await admin.from("order_returns").update({ shadowfax_return_booking_status: "unknown", shadowfax_return_failure_message: "Shadowfax created the pickup, but OFFFEED could not save its AWB. Reconcile before retrying." }).eq("id", item.id);
+      return json({ error: "Shadowfax created the pickup, but its tracking number could not be saved. Reconcile before retrying." }, 502);
+    }
+    return json({ ok: true, environment: config.environment, awbNumber: awb });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Return pickup failed.";
+    const knownFailure = /serviceability|PIN|address|contact|weight|value|could not be loaded|incomplete/i.test(message);
+    await admin.from("order_returns").update({ shadowfax_return_booking_status: knownFailure ? "rejected" : "unknown", shadowfax_return_failure_message: message.slice(0, 500) }).eq("id", item.id).eq("shadowfax_return_booking_status", "booking");
+    return json({ error: message }, knownFailure ? 422 : 502);
+  }
+}
+async function processReturnTracking(admin: ReturnType<typeof createAdminClient>, payload: WebhookPayload, awb: string, clientOrderId: string, event: string, eventAt: string) {
+  let query = admin.from("order_returns").select("id,status,return_tracking_updated_at");
+  query = awb ? query.eq("return_tracking_number", awb) : query.eq("shadowfax_return_client_order_id", clientOrderId);
+  const { data: item } = await query.maybeSingle();
+  if (!item) return json({ ok: true, ignored: true });
+  if (item.return_tracking_updated_at && new Date(item.return_tracking_updated_at).getTime() > new Date(eventAt).getTime()) return json({ ok: true, ignored: true, stale: true });
+  const completed = ["rts_d", "returned_to_client", "returned_to_seller"].includes(event);
+  const picked = ["picked", "recd_at_rev_hub", "recd_at_return_dc", "in_transit_for_rts", "rts_ofd"].includes(event);
+  const update: Record<string, unknown> = { shadowfax_return_status_code: event, shadowfax_return_status_display: typeof payload.status === "string" ? payload.status.slice(0, 160) : event, return_tracking_location: typeof payload.current_location === "string" ? payload.current_location.slice(0, 200) : "", return_tracking_updated_at: eventAt };
+  if (completed) update.status = "received_by_brand"; else if (picked) update.status = "return_shipped";
+  await admin.from("order_returns").update(update).eq("id", item.id);
+  return json({ ok: true });
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -377,14 +489,22 @@ Deno.serve(async (request) => {
     if (!isAuthenticatedWebhook) return json({ error: "Unauthorized webhook." }, 401);
     return await processTrackingWebhook(admin, body as WebhookPayload);
   }
+  let authenticatedUserId = "";
   if (action === "book" || action === "quote") {
     if (!isTrustedServerCall) return json({ error: "Unauthorized server request." }, 401);
-  } else if (action === "serviceability") {
+  } else if (action === "book-return" || action === "serviceability") {
     const jwt = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!jwt) return json({ error: "Sign in to check courier serviceability." }, 401);
     const supabase = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: authData, error: authError } = await supabase.auth.getUser(jwt);
     if (authError || !authData.user) return json({ error: "Your session is invalid. Please sign in again." }, 401);
+    if (action === "book-return") {
+      authenticatedUserId = authData.user.id;
+      const returnId = typeof body.returnId === "string" ? body.returnId : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(returnId)) return json({ error: "A valid return request is required." }, 400);
+      const booking = await bookReturnPickup(admin, authenticatedUserId, returnId);
+      return booking;
+    }
   } else {
     return json({ error: "Unsupported Shadowfax action." }, 400);
   }
