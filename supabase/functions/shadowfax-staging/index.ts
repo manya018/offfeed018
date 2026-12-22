@@ -9,6 +9,11 @@ const corsHeaders = {
 
 const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api/";
 const PIN_CODE = /^[1-9][0-9]{5}$/;
+const SHADOWFAX_SERVICE_TIER: Record<ForwardService, string> = {
+  seller_pickup: "Surface_Mkt",
+  seller_delivery: "Surface_RTS",
+  customer_delivery: "Surface",
+};
 
 type ServiceabilityRow = { code: number; services: string[] };
 type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
@@ -18,13 +23,34 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
+function hasConfiguredServiceTier(service: ForwardService, tiers: string[]) {
+  const required = SHADOWFAX_SERVICE_TIER[service].toLowerCase();
+  return tiers.some((tier) => tier.toLowerCase() === required);
+}
+
+async function fetchWithShadowfaxBackoff(url: URL, init: RequestInit) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
+      continue;
+    }
+    if (![429, 500, 503].includes(response.status) || attempt === 2) return response;
+    await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
+  }
+  throw new Error("Shadowfax request could not be completed.");
+}
+
 async function fetchPincodeServices(token: string, service: ForwardService, pincode: string) {
   // Keep the /api/ base path when resolving the endpoint.
   const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
 
-  const response = await fetch(url, {
+  const response = await fetchWithShadowfaxBackoff(url, {
     method: "GET",
     headers: { Authorization: `Token ${token}`, Accept: "application/json" },
     signal: AbortSignal.timeout(12_000),
@@ -390,10 +416,12 @@ Deno.serve(async (request) => {
         sellerReturn: { pinCode: returnPinCode, service: "seller_delivery", availableTiers: returnServices },
         delivery: { pinCode: deliveryPinCode, service: "customer_delivery", availableTiers: deliveryServices },
       };
-      if (!pickupServices.length || !returnServices.length || !deliveryServices.length) {
-        return json({ provider: "shadowfax", environment: "staging", serviceability, quote: null, error: "At least one shipment leg is not serviceable for this route." }, 422);
+      if (!hasConfiguredServiceTier("seller_pickup", pickupServices) ||
+          !hasConfiguredServiceTier("seller_delivery", returnServices) ||
+          !hasConfiguredServiceTier("customer_delivery", deliveryServices)) {
+        return json({ provider: "shadowfax", environment: "staging", serviceability, quote: null, error: "The route is missing a required Surface service tier." }, 422);
       }
-      const rateResponse = await fetch(new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL), {
+      const rateResponse = await fetchWithShadowfaxBackoff(new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL), {
         method: "POST",
         headers: { Authorization: "Token " + shadowfaxToken, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ origin_pincode: Number(pickupPinCode), destination_pincode: Number(deliveryPinCode), weight: weightGrams / 1000, service: "forward" }),
