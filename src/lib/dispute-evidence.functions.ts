@@ -272,50 +272,15 @@ export const submitReturnEvidence = createServerFn({ method: "POST" })
       });
     if (returnError || !returnId) throw new Error(returnError?.message ?? "The return request couldn't be submitted.");
 
-    // The brand's packing photos are the authenticity reference for this return.
-    const { data: dispatch } = await context.supabase
-      .from("dispatch_evidence")
-      .select("photos")
-      .eq("order_id", data.orderId)
-      .maybeSingle();
-    const referencePaths = ((dispatch?.photos as EvidencePhoto[] | null) ?? []).map((photo) => photo.path);
-
-    const report = await analyzeImages(
-      context.supabase,
-      photos,
-      referencePaths,
-      `Customer return proof for OFFFEED order ${order.order_number}, product "${order.product_name}". Claimed reason: ${data.reason.replaceAll("_", " ")}. Customer says: "${data.details || "no details given"}". Compare the submitted photos with the brand's packing photos where provided and judge whether this looks like the genuine delivered item.`,
-    );
-    // The return and evidence row already exist after the secure RPC succeeds.
-    // AI-report persistence is best-effort: a missing server secret or transient
-    // database error must never turn a successful return submission into a failure,
-    // because the customer page would otherwise remove the uploaded evidence files.
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { error: analysisSaveError } = await supabaseAdmin
-        .from("return_evidence")
-        .update({
-          trust_score: Math.round(report.trust_score),
-          status: scoreToStatus(report.trust_score),
-          ai_report: report,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("return_id", returnId);
-      if (analysisSaveError) {
-        console.error("Initial return analysis could not be persisted:", analysisSaveError);
-      }
-    } catch (analysisSaveCause) {
-      console.error("Initial return analysis persistence was unavailable; return request remains submitted:", analysisSaveCause);
-    }
-
-    // The secure RPC creates the return and evidence row atomically. Read-back is
-    // informational only and must not undo or fail the already-created request.
+    // Return submission is complete as soon as the secure RPC saves the request and evidence.
+    // Forensic analysis remains available to the brand from its return review screen and
+    // must not hold the customer's submit action open while an AI service is responding.
     const { data: evidence } = await context.supabase
       .from("return_evidence")
       .select("id, status, trust_score")
       .eq("return_id", returnId)
       .maybeSingle();
-    return { returnId, evidenceId: evidence?.id ?? null, status: evidence?.status ?? "submitted", trustScore: report.trust_score, report };
+    return { returnId, evidenceId: evidence?.id ?? null, status: evidence?.status ?? "submitted", trustScore: evidence?.trust_score ?? 0 };
   });
 
 export const rerunReturnAnalysis = createServerFn({ method: "POST" })
