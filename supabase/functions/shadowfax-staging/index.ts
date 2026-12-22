@@ -363,12 +363,18 @@ Deno.serve(async (request) => {
   const isTrustedServerCall = internalKey === serviceRoleKey;
   const admin = createAdminClient(supabaseUrl, serviceRoleKey);
 
-  const webhookSecret = Deno.env.get("SHADOWFAX_WEBHOOK_SECRET") ?? "";
-  const providedWebhookSecret = (request.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "").trim();
-  // Shadowfax's standard payload has no OFFFEED-specific action field. A valid
-  // static Authorization secret identifies and authenticates the callback.
-  if (action === "webhook" || (webhookSecret && providedWebhookSecret === webhookSecret)) {
-    if (!webhookSecret || providedWebhookSecret !== webhookSecret) return json({ error: "Unauthorized webhook." }, 401);
+  const webhookSecrets = [
+    Deno.env.get("SHADOWFAX_STAGING_WEBHOOK_SECRET"),
+    Deno.env.get("SHADOWFAX_PRODUCTION_WEBHOOK_SECRET"),
+    Deno.env.get("SHADOWFAX_WEBHOOK_SECRET"),
+  ].filter((secret): secret is string => Boolean(secret?.trim()));
+  const authorization = (request.headers.get("authorization") ?? "").trim();
+  const providedWebhookSecret = authorization.replace(/^Bearer\s+/i, "").trim();
+  const isAuthenticatedWebhook = webhookSecrets.some((secret) => providedWebhookSecret === secret.trim());
+  // Shadowfax's standard payload has no OFFFEED-specific action field. Separate
+  // staging and production secrets authenticate callbacks without sharing API tokens.
+  if (action === "webhook" || isAuthenticatedWebhook) {
+    if (!isAuthenticatedWebhook) return json({ error: "Unauthorized webhook." }, 401);
     return await processTrackingWebhook(admin, body as WebhookPayload);
   }
   if (action === "book" || action === "quote") {
