@@ -1,6 +1,21 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-const SHADOWFAX_BASE_URL = "https://dale.staging.shadowfax.in/api/";
+type ShadowfaxEnvironment = "staging" | "production";
+
+const SHADOWFAX_BASE_URL: Record<ShadowfaxEnvironment, string> = {
+  staging: "https://dale.staging.shadowfax.in/api/",
+  production: "https://dale.shadowfax.in/api/",
+};
+
+function getShadowfaxEnvironment(): ShadowfaxEnvironment {
+  const configured = process.env["SHADOWFAX_ENVIRONMENT"]?.trim().toLowerCase();
+  if (configured === "staging" || configured === "production") return configured;
+  return process.env["SHADOWFAX_PRODUCTION_TOKEN"]?.trim() ? "production" : "staging";
+}
+
+function getShadowfaxBaseUrl() {
+  return SHADOWFAX_BASE_URL[getShadowfaxEnvironment()];
+}
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 
 type ForwardService = "seller_pickup" | "seller_delivery" | "customer_delivery";
@@ -60,8 +75,11 @@ type ShipmentReply = {
 };
 
 function getShadowfaxToken() {
-  const token = process.env["SHADOWFAX_TEST_TOKEN"];
-  if (!token) throw new Error("Shadowfax staging is not configured on the server.");
+  const environment = getShadowfaxEnvironment();
+  const token = environment === "production"
+    ? process.env["SHADOWFAX_PRODUCTION_TOKEN"]
+    : process.env["SHADOWFAX_TEST_TOKEN"];
+  if (!token) throw new Error("Shadowfax " + environment + " is not configured on the server.");
   return token;
 }
 
@@ -81,7 +99,7 @@ async function fetchPincodeServices(
   pincode: string,
   leg: "brand pickup" | "brand return" | "customer delivery",
 ): Promise<string[]> {
-  const url = new URL("v1/clients/serviceability/", SHADOWFAX_BASE_URL);
+  const url = new URL("v1/clients/serviceability/", getShadowfaxBaseUrl());
   url.searchParams.set("service", service);
   url.searchParams.set("pincodes", pincode);
 
@@ -98,12 +116,12 @@ async function fetchPincodeServices(
         await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
         continue;
       }
-      throw new Error("Shadowfax staging could not be reached for the " + leg + " check. Please retry shortly.");
+      throw new Error("Shadowfax API could not be reached for the " + leg + " check. Please retry shortly.");
     }
 
     const payload = await response.json().catch(() => null) as unknown;
     if (response.ok) {
-      if (!Array.isArray(payload)) throw new Error("Shadowfax staging returned an unexpected serviceability response for the " + leg + " check.");
+      if (!Array.isArray(payload)) throw new Error("Shadowfax API returned an unexpected serviceability response for the " + leg + " check.");
       return (payload as ServiceabilityRow[]).find((row) => Number(row.code) === Number(pincode))?.services ?? [];
     }
 
@@ -112,12 +130,12 @@ async function fetchPincodeServices(
       continue;
     }
     if (response.status === 503) {
-      throw new Error("Shadowfax staging is unavailable for the " + leg + " check (HTTP 503 after 3 attempts). Please try again later.");
+      throw new Error("Shadowfax API is unavailable for the " + leg + " check (HTTP 503 after 3 attempts). Please try again later.");
     }
-    throw new Error("Shadowfax staging " + leg + " check failed (HTTP " + response.status + ").");
+    throw new Error("Shadowfax API " + leg + " check failed (HTTP " + response.status + ").");
   }
 
-  throw new Error("Shadowfax staging could not complete the " + leg + " check.");
+  throw new Error("Shadowfax API could not complete the " + leg + " check.");
 }
 
 export async function quoteShadowfaxShipping(
@@ -176,14 +194,14 @@ export async function quoteShadowfaxShipping(
       fetchPincodeServices(token, "seller_delivery", returnPinCode, "brand return"),
       fetchPincodeServices(token, "customer_delivery", deliveryPinCode, "customer delivery"),
     ]);
-    if (!hasConfiguredServiceTier("seller_pickup", pickupServices)) throw new Error("Shadowfax staging does not support the Surface marketplace pickup tier at this brand's dispatch PIN.");
-    if (!hasConfiguredServiceTier("seller_delivery", returnServices)) throw new Error("Shadowfax staging does not support the Surface return tier at this brand's return PIN.");
-    if (!hasConfiguredServiceTier("customer_delivery", deliveryServices)) throw new Error("Shadowfax staging does not support the Surface delivery tier at this customer PIN.");
+    if (!hasConfiguredServiceTier("seller_pickup", pickupServices)) throw new Error("Shadowfax API does not support the Surface marketplace pickup tier at this brand's dispatch PIN.");
+    if (!hasConfiguredServiceTier("seller_delivery", returnServices)) throw new Error("Shadowfax API does not support the Surface return tier at this brand's return PIN.");
+    if (!hasConfiguredServiceTier("customer_delivery", deliveryServices)) throw new Error("Shadowfax API does not support the Surface delivery tier at this customer PIN.");
 
     let rateResponse: Response | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        rateResponse = await fetch(new URL("v1/clients/rate_calculator/", SHADOWFAX_BASE_URL), {
+        rateResponse = await fetch(new URL("v1/clients/rate_calculator/", getShadowfaxBaseUrl()), {
           method: "POST",
           headers: {
             Authorization: "Token " + token,
@@ -203,21 +221,21 @@ export async function quoteShadowfaxShipping(
           await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
           continue;
         }
-        throw new Error("Shadowfax staging rate lookup could not be reached after 3 attempts.");
+        throw new Error("Shadowfax API rate lookup could not be reached after 3 attempts.");
       }
       if (![429, 500, 503].includes(rateResponse.status) || attempt === 2) break;
       await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
     }
-    if (!rateResponse) throw new Error("Shadowfax staging rate lookup could not be reached.");
+    if (!rateResponse) throw new Error("Shadowfax API rate lookup could not be reached.");
     const rate = await rateResponse.json().catch(() => null) as RateQuote | null;
     if (!rateResponse.ok) {
       const suffix = rateResponse.status === 503 ? " after 3 attempts" : "";
-      throw new Error("Shadowfax staging rate lookup failed (HTTP " + rateResponse.status + suffix + ").");
+      throw new Error("Shadowfax API rate lookup failed (HTTP " + rateResponse.status + suffix + ").");
     }
     const base = Number(rate?.shipping_rate);
     const gst = Number(rate?.gst);
     if (rate?.message !== "Success" || !Number.isFinite(base) || !Number.isFinite(gst) || base < 0 || gst < 0) {
-      throw new Error("Shadowfax staging has no rate for this PIN-code pair and parcel weight.");
+      throw new Error("Shadowfax API has no rate for this PIN-code pair and parcel weight.");
     }
     lines.push({
       brandApplicationId,
@@ -234,6 +252,11 @@ export async function quoteShadowfaxShipping(
 
 export async function bookShadowfaxForPaidSession(sessionId: string) {
   try {
+    const environment = getShadowfaxEnvironment();
+    if (environment === "production" && process.env["RAZORPAY_MODE"] !== "live") {
+      console.error("[shadowfax] Production shipment booking skipped until Razorpay is in live mode.");
+      return;
+    }
     const token = getShadowfaxToken();
     const { data: session, error: sessionError } = await supabaseAdmin.from("offfeed_payment_sessions")
       .select("id,status,order_ids,delivery_address,destination_pin_code")
@@ -383,7 +406,7 @@ export async function bookShadowfaxForPaidSession(sessionId: string) {
       };
 
       try {
-        const response = await fetch(new URL("v3/clients/orders/", SHADOWFAX_BASE_URL), {
+        const response = await fetch(new URL("v3/clients/orders/", getShadowfaxBaseUrl()), {
           method: "POST",
           headers: {
             Authorization: "Token " + token,
