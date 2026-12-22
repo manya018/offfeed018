@@ -391,7 +391,8 @@ async function bookReturnPickup(admin: ReturnType<typeof createAdminClient>, use
     const customerPin = String(order.destination_pin_code ?? ""), returnPin = String(profile.return_pin_code || profile.origin_pin_code || "");
     const customerAddress = textAddress(order.delivery_address), returnAddress = String(profile.return_address || profile.pickup_address || "").trim();
     const customerPhone = cleanPhone(order.customer_phone), sellerPhone = cleanPhone(profile.pickup_phone);
-    if (!PIN_CODE.test(customerPin) || !customerAddress || customerPhone.length < 10 || customerPhone.length > 14) throw new Error("Customer pickup address or contact is incomplete.");
+    const customerCity = String((order.delivery_address as Record<string, unknown> | null)?.city ?? "").trim();
+    if (!PIN_CODE.test(customerPin) || !customerAddress || !customerCity || customerPhone.length < 10 || customerPhone.length > 14) throw new Error("Customer pickup address, city, or contact is incomplete.");
     if (!PIN_CODE.test(returnPin) || !returnAddress || !profile.pickup_contact_name || sellerPhone.length < 10 || sellerPhone.length > 13) throw new Error("Brand return address or contact is incomplete.");
     const weight = Number(profile.parcel_weight_grams ?? 500) * Number(order.quantity), value = Number(order.unit_price) * Number(order.quantity);
     if (!Number.isFinite(weight) || weight <= 0 || weight > 30000) throw new Error("Return parcel must weigh 1 gram to 30 kg.");
@@ -404,9 +405,9 @@ async function bookReturnPickup(admin: ReturnType<typeof createAdminClient>, use
     const response = await fetch(new URL("v1/clients/pickup/orders/", config.baseUrl), {
       method: "POST", headers: { Authorization: "Token " + config.token, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        customer_details: { name: String(order.customer_name).slice(0, 100), contact: customerPhone, address: customerAddress, city: String(address.city ?? "").slice(0, 50), state: String(address.state ?? "").slice(0, 40), pincode: Number(customerPin) },
+        customer_details: { name: String(order.customer_name).slice(0, 100), contact: customerPhone, address: customerAddress, city: customerCity.slice(0, 50), state: String(address.state ?? "").slice(0, 40), pincode: Number(customerPin) },
         return_details: { return_type: "seller", name: String(profile.pickup_contact_name).slice(0, 100), contact: sellerPhone, address: returnAddress, pincode: Number(returnPin) },
-        order_details: { client_order_id: clientOrderId, product_value: Math.round(value * 100) / 100, payment_mode: "prepaid", cod_amount: 0, actual_weight: weight / 1000 },
+        order_details: { client_order_id: clientOrderId, price: Math.round(value * 100) / 100, total_amount: Math.round(value * 100) / 100, actual_weight: weight / 1000, pickup_type: "surface" },
         sku_details: [{ sku_name: String(order.product_name).slice(0, 160), sku_id: String(order.product_id ?? order.id).slice(0, 100), price: Number(order.unit_price), return_reason: String(item.reason).replaceAll("_", " "), additional_details: { quantity: Number(order.quantity), size: String(order.selected_size ?? ""), color: String(order.selected_color ?? "") } }],
       }),
       signal: AbortSignal.timeout(20000),
