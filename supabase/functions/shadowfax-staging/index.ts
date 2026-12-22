@@ -414,9 +414,12 @@ async function bookReturnPickup(admin: ReturnType<typeof createAdminClient>, use
     const result = await response.json().catch(() => null) as ShadowfaxOrderResponse | null;
     const awb = result?.message === "Success" ? result.data?.awb_number : undefined;
     if (!response.ok || result?.message === "Failure") {
-      const message = "Shadowfax rejected the return pickup (HTTP " + response.status + "). " + (typeof result?.errors === "string" ? result.errors.slice(0, 300) : "Check the return PINs and address.");
-      await admin.from("order_returns").update({ shadowfax_return_booking_status: "rejected", shadowfax_return_failure_message: message }).eq("id", item.id).eq("shadowfax_return_booking_status", "booking");
-      return json({ error: message }, 422);
+      const uncertain = response.status >= 500;
+      const message = uncertain
+        ? "Shadowfax returned a server error while booking. The pickup may exist; reconcile before retrying."
+        : "Shadowfax rejected the return pickup (HTTP " + response.status + "). " + (typeof result?.errors === "string" ? result.errors.slice(0, 300) : "Check the return PINs and address.");
+      await admin.from("order_returns").update({ shadowfax_return_booking_status: uncertain ? "unknown" : "rejected", shadowfax_return_failure_message: message }).eq("id", item.id).eq("shadowfax_return_booking_status", "booking");
+      return json({ error: message }, uncertain ? 502 : 422);
     }
     if (!awb) {
       await admin.from("order_returns").update({ shadowfax_return_booking_status: "unknown", shadowfax_return_failure_message: "Shadowfax may have created this pickup but returned no AWB. Reconcile before retrying." }).eq("id", item.id);
