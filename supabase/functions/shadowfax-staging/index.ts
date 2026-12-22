@@ -369,7 +369,7 @@ Deno.serve(async (request) => {
     Deno.env.get("SHADOWFAX_WEBHOOK_SECRET"),
   ].filter((secret): secret is string => Boolean(secret?.trim()));
   const authorization = (request.headers.get("authorization") ?? "").trim();
-  const providedWebhookSecret = authorization.replace(/^Bearer\s+/i, "").trim();
+  const providedWebhookSecret = authorization.replace(/^(?:Bearer|Token)\s+/i, "").trim();
   const isAuthenticatedWebhook = webhookSecrets.some((secret) => providedWebhookSecret === secret.trim());
   // Shadowfax's standard payload has no OFFFEED-specific action field. Separate
   // staging and production secrets authenticate callbacks without sharing API tokens.
