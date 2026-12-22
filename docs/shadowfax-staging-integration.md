@@ -22,7 +22,7 @@ OFFFEED can use Shadowfax staging or production for checkout serviceability and 
 ## Limits
 
 - Quotes at/above ₹999 are recorded but are not deducted automatically from brand payouts. Brand settlement allocation remains separate work.
-- Returns are not automatically booked as Shadowfax reverse pickups.
+- After brand approval, OFFFEED checks both reverse-route PINs and creates one prepaid Shadowfax reverse pickup. It saves the AWB and displays return tracking to the customer and brand. Uncertain API outcomes are locked for reconciliation to avoid duplicate pickups. Production pickups require the live payment configuration; staging does not trigger real collections.
 - An uncertain booking result is saved for manual reconciliation and must not be retried blindly.
 - If Shadowfax does not return a promised date, the order has no delivery estimate.
 - Production quotes use the production token and API host when configured. Live shipment booking still requires Razorpay live credentials and mode, production wallet funding, and a production callback/readiness check. Do not enable live booking while Razorpay remains in test mode.
