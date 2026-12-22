@@ -395,12 +395,27 @@ function ProfilePage() {
               <label className="block text-sm font-medium" htmlFor={`return-details-${order.id}`}>Details (optional)</label>
               <textarea id={`return-details-${order.id}`} value={returnDetails} onChange={(event) => setReturnDetails(event.target.value)} maxLength={2000} rows={3} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" placeholder="Tell the brand what happened…"/>
               <label className="block text-sm font-medium" htmlFor={`return-photos-${order.id}`}>Photos of the item received (2–6 required)</label>
-              <input id={`return-photos-${order.id}`} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setReturnPhotoFiles(Array.from(event.target.files ?? []).slice(0, 6))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm"/>
-              <p className="text-xs text-muted-foreground">{returnPhotoFiles.length} photo(s) selected. JPG, PNG or WebP; maximum 12 MB each.</p>
+              <input id={`return-photos-${order.id}`} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => {
+                const chosen = Array.from(event.target.files ?? []);
+                setReturnPhotoFiles((current) => {
+                  const next = [...current];
+                  let exceededLimit = false;
+                  for (const file of chosen) {
+                    const duplicate = next.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified);
+                    if (!duplicate && next.length < 6) next.push(file);
+                    else if (!duplicate) exceededLimit = true;
+                  }
+                  if (exceededLimit) toast.error("You can attach up to 6 photos.");
+                  return next;
+                });
+                event.target.value = "";
+              }} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm"/>
+              <p className="text-xs text-muted-foreground">Choose 2–6 photos together, or select more than once to add them. {returnPhotoFiles.length} of 6 selected. JPG, PNG or WebP; maximum 12 MB each.</p>
               <label className="block text-sm font-medium" htmlFor={`return-evidence-${order.id}`}>Additional evidence link (optional)</label>
               <input id={`return-evidence-${order.id}`} type="url" value={returnEvidence} onChange={(event) => setReturnEvidence(event.target.value)} maxLength={2048} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" placeholder="https://…"/>
               <p className="text-xs text-muted-foreground">OFFFEED securely stores your photos for the brand's review. Submitting a return request does not issue a refund automatically.</p>
-              <div className="flex gap-2"><Button type="submit" disabled={returnBusy}>{returnBusy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : null}{returnBusy ? "Submitting…" : "Submit return request"}</Button><Button type="button" variant="outline" onClick={() => setReturnOrderId("")}>Cancel</Button></div>
+              <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={returnBusy}>{returnBusy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : null}{returnBusy ? "Submitting…" : "Submit return request"}</Button><Button type="button" variant="outline" onClick={() => setReturnOrderId("")}>Cancel</Button></div>
+              {returnPhotoFiles.length < 2 && <p className="text-xs text-muted-foreground">Add at least 2 photos to submit a return request.</p>}
             </form> : <Button variant="outline" onClick={() => { setReturnOrderId(order.id); setReturnReason("size_fit"); setReturnDetails(""); setReturnEvidence(""); setReturnPhotoFiles([]); }}>Request a return</Button>}
           </div>}</article>)}</div>}
         </section>}
