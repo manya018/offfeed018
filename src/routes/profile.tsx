@@ -399,11 +399,13 @@ function ProfilePage() {
                 const chosen = Array.from(event.target.files ?? []);
                 setReturnPhotoFiles((current) => {
                   const next = [...current];
+                  let exceededLimit = false;
                   for (const file of chosen) {
                     const duplicate = next.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified);
                     if (!duplicate && next.length < 6) next.push(file);
+                    else if (!duplicate) exceededLimit = true;
                   }
-                  if (next.length < current.length + chosen.length) toast.error("You can attach up to 6 photos.");
+                  if (exceededLimit) toast.error("You can attach up to 6 photos.");
                   return next;
                 });
                 event.target.value = "";
