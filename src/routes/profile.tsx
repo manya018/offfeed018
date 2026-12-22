@@ -19,7 +19,7 @@ function ProfilePage() {
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; updated_at: string }>>([]);
+  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; return_tracking_provider?: string; return_tracking_number?: string; return_tracking_url?: string; shadowfax_return_status_display?: string; return_tracking_location?: string; updated_at: string }>>([]);
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("size_fit");
   const [returnDetails, setReturnDetails] = useState("");
