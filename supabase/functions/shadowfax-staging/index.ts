@@ -32,7 +32,7 @@ async function fetchWithShadowfaxBackoff(url: URL, init: RequestInit) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     let response: Response;
     try {
-      response = await fetch(url, init);
+      response = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) });
     } catch (error) {
       if (attempt === 2) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt)));
