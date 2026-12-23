@@ -19,7 +19,7 @@ function ProfilePage() {
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; return_tracking_provider?: string; return_tracking_number?: string; return_tracking_url?: string; shadowfax_return_status_display?: string; return_tracking_location?: string; updated_at: string }>>([]);
+  const [returnRequests, setReturnRequests] = useState<Array<{ id: string; order_id: string; status: string; reason: string; brand_response: string; refund_status: string; return_tracking_provider?: string; return_tracking_number?: string; return_tracking_url?: string; shadowfax_return_status_display?: string; return_tracking_location?: string; shadowfax_return_booking_status?: string | null; shadowfax_return_failure_message?: string | null; updated_at: string }>>([]);
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("size_fit");
   const [returnDetails, setReturnDetails] = useState("");
@@ -140,7 +140,7 @@ function ProfilePage() {
         const [orderResult, addressResult, returnResult] = await Promise.all([
           client.from("brand_orders").select("id,order_number,product_name,product_id,quantity,unit_price,status,payment_status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_provider,tracking_number,tracking_url,dispatched_at,delivered_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
           client.from("customer_addresses").select("id,label,line1,line2,city,state,pin_code,landmark,is_default").eq("user_id", currentUser.id).order("is_default", { ascending: false }).order("created_at", { ascending: false }),
-          client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,return_tracking_provider,return_tracking_number,return_tracking_url,shadowfax_return_status_display,return_tracking_location,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
+          client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,return_tracking_provider,return_tracking_number,return_tracking_url,shadowfax_return_status_display,return_tracking_location,shadowfax_return_booking_status,shadowfax_return_failure_message,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
         ]);
         if (orderResult.error) console.error("Could not load order history", orderResult.error);
         else {
@@ -345,13 +345,13 @@ function ProfilePage() {
                   {order.product_image_url ? <img src={order.product_image_url} alt={order.product_name} loading="lazy" className="size-16 shrink-0 rounded-lg border border-border object-cover"/> : <span className="grid size-16 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground"><Package className="size-6"/></span>}
                   <span className="min-w-0"><span className="block text-xs text-muted-foreground">Order {order.order_number}</span><span className="mt-1 block font-medium">{order.product_name} × {order.quantity}</span><span className="mt-1 block text-sm text-muted-foreground">Placed {formatOrderDate(order.created_at)}</span></span>
                 </span>
-                <span className="flex items-center gap-3"><span className="text-right"><span className="block font-medium">₹{(Number(order.unit_price)*order.quantity).toLocaleString("en-IN")}</span><span className="mt-2 inline-block rounded-full bg-secondary px-3 py-1 text-xs capitalize">{order.status.replaceAll("_"," ")}</span></span><ChevronDown className={`size-4 transition-transform ${expandedOrderId === order.id ? "rotate-180" : ""}`}/></span>
+                <span className="flex items-center gap-3"><span className="text-right"><span className="block font-medium">₹{(Number(order.unit_price)*order.quantity).toLocaleString("en-IN")}</span><span className="mt-2 inline-block rounded-full bg-secondary px-3 py-1 text-xs">{getOrderStatusLabel(order.status, returnRequests.find((request) => request.order_id === order.id)?.status)}</span></span><ChevronDown className={`size-4 transition-transform ${expandedOrderId === order.id ? "rotate-180" : ""}`}/></span>
               </span>
               <span className="mt-3 block text-xs text-primary">{expandedOrderId === order.id ? "Hide order details" : "View order progress, tracking and delivery estimate"}</span>
             </button>
             {expandedOrderId === order.id && <div className="mt-5 border-t border-border pt-5">
               <div className="flex items-center gap-2 rounded-lg bg-secondary/60 p-3 text-sm"><CreditCard className="size-4"/><span>Payment: <strong className="capitalize">{order.payment_status.replaceAll("_"," ")}</strong></span></div>
-              <OrderTimeline order={order}/>
+              <OrderTimeline order={order} returnStatus={returnRequests.find((request) => request.order_id === order.id)?.status}/>
               <div className="mt-5 rounded-xl border border-border p-4">
                 <h4 className="font-medium">Delivery</h4>
                 {(order.estimated_delivery_start || order.estimated_delivery_end)
@@ -363,7 +363,7 @@ function ProfilePage() {
                   : <p className="mt-2 text-sm text-muted-foreground">Courier tracking will appear here after dispatch.</p>}
               </div>
             </div>}
-            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {returnReasonLabel(request.reason)}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
+            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {returnReasonLabel(request.reason)}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.status === "approved" && <p className="mt-2 text-sm text-muted-foreground">Return pickup: {request.shadowfax_return_booking_status === "booked" ? "booked" : request.shadowfax_return_booking_status === "booking" ? "booking in progress" : request.shadowfax_return_booking_status === "unknown" ? "booking outcome needs checking" : request.shadowfax_return_booking_status === "rejected" ? "not booked" : "not booked yet"}</p>}{request.shadowfax_return_failure_message && <p className="mt-2 text-sm text-destructive">Shadowfax: {request.shadowfax_return_failure_message}</p>}{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
           {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();
@@ -501,7 +501,38 @@ function formatOrderDate(value: string) {
   return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function OrderTimeline({ order }: { order: Order }) {
+function getOrderStatusLabel(orderStatus: string, returnStatus?: string) {
+  if (!returnStatus) return orderStatus.replaceAll("_", " ");
+  const labels: Record<string, string> = {
+    requested: "Return requested",
+    disputed: "Return under review",
+    approved: "Return approved",
+    rejected: "Return declined",
+    return_shipped: "Return shipped",
+    received_by_brand: "Return received",
+    refund_pending: "Refund pending",
+    refunded: "Refunded",
+    resolved: "Return resolved",
+  };
+  return labels[returnStatus] ?? `Return ${returnStatus.replaceAll("_", " ")}`;
+}
+
+function OrderTimeline({ order, returnStatus }: { order: Order; returnStatus?: string }) {
+  if (returnStatus) {
+    const returnProgress: Record<string, string> = {
+      requested: "Your return request is waiting for review.",
+      disputed: "Your return request is under OFFFEED review.",
+      approved: "Your return is approved. Pickup and refund updates appear in this return request.",
+      rejected: "This return request was declined.",
+      return_shipped: "The return parcel is on its way back to the brand.",
+      received_by_brand: "The brand has received the returned parcel.",
+      refund_pending: "The return is received and the refund is pending.",
+      refunded: "The refund has been recorded.",
+      resolved: "This return request is resolved.",
+    };
+    return <section className="mt-5"><div className="flex items-center justify-between gap-3"><h4 className="font-medium">Return progress</h4><span className="text-xs capitalize text-muted-foreground">{getOrderStatusLabel(order.status, returnStatus)}</span></div><p className="mt-3 rounded-lg bg-secondary/60 p-3 text-sm">{returnProgress[returnStatus] ?? "Your return request is being processed."}</p></section>;
+  }
+
   const stages = [
     { label: "Order placed", at: order.created_at },
     { label: "Confirmed", at: null },
