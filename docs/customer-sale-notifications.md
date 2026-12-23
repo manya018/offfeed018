@@ -1,14 +1,15 @@
-# OFFFEED customer sale notifications
+# OFFFEED notifications
 
 OFFFEED uses Lovable Cloud for its managed backend. Its database and Edge Functions use Supabase technology underneath, but OFFFEED does not need a separately created Supabase account or project.
 
 ## What the code provides
 
-- Customer inbox notifications and read state.
-- Per-customer in-app, sale-email and browser-push preferences.
+- A shared signed-in notification inbox with read state for customers and brands.
+- In-app order and return updates, plus per-customer sale-email and browser-push preferences.
 - Push subscription storage and a service worker at `/sw.js`.
 - A sale notification queue for launch, 24-hour reminder (for sufficiently long sales), and ending-soon events.
-- A protected Edge Function at `supabase/functions/sale-notification-dispatch` that sends due notifications.
+- A protected Edge Function at `supabase/functions/sale-notification-dispatch` that sends due sale notifications.
+- Database triggers that add in-app alerts when paid orders, delivery status, return decisions, return pickups and recorded refunds change.
 - Sale create/edit triggers that populate or reschedule queue rows.
 
 ## Lovable Cloud setup
@@ -26,7 +27,7 @@ Use the OFFFEED project’s built-in Cloud controls:
 4. Set the frontend build variable `VITE_VAPID_PUBLIC_KEY` to the matching public VAPID key and rebuild/publish the app. This value is public; never put the private key in a `VITE_` variable.
 5. In **More → Database → Manage → Jobs**, create a recurring job to POST to the deployed `sale-notification-dispatch` function every five minutes, with the `Authorization: Bearer <SALE_NOTIFICATION_CRON_SECRET>` header and JSON body `{}`. Confirm the job appears in the Jobs list and check Edge Function logs after a run.
 
-Lovable Cloud’s Jobs panel currently has no scheduled job for the dispatcher, so notifications are not yet automatic until step 5 is completed. If the project’s Cloud UI requires an AI action to create or deploy the job, Lovable credits must be available; GitHub code sync alone does not deploy backend functions or schedule recurring jobs.
+Lovable Cloud’s Jobs panel currently has no scheduled job for the sale dispatcher, so sale email and push alerts are not automatic until step 5 is completed. In-app order and return alerts are written immediately by database triggers and do not depend on that recurring job. If the project’s Cloud UI requires an AI action to create or deploy the job, Lovable credits must be available; GitHub code sync alone does not deploy backend functions or schedule recurring jobs.
 
 ## Consent and audience
 
@@ -37,6 +38,6 @@ Lovable Cloud’s Jobs panel currently has no scheduled job for the dispatcher, 
 
 ## Operational verification
 
-Use a dedicated test account and a test sale. Verify launch, reminder, ending-soon, cancellation, rescheduling, duplicate prevention, in-app delivery, opted-in email, and push delivery. Check `sale_notification_jobs`, `customer_notifications`, and the Edge Function logs. Do not enable live sending until private delivery checks pass. Confirm the approved Gmail sender is `offfeeed@gmail.com`.
+Apply `20261223160000_add_order_return_notifications.sql` in the SQL editor to enable the order and return inbox alerts. Then use a dedicated test account and a test sale. Verify paid order, shipment, delivery, return request, approval/decline and pickup alerts, plus sale launch, reminder, ending-soon, cancellation, rescheduling, duplicate prevention, in-app delivery, opted-in email, and push delivery. Check `sale_notification_jobs`, `customer_notifications`, and the Edge Function logs. Do not enable live sending until private delivery checks pass. Confirm the approved Gmail sender is `offfeeed@gmail.com`.
 
 The GitHub pull-request build checks code compilation; a successful build does not confirm Lovable Cloud deployment or end-to-end message delivery.
