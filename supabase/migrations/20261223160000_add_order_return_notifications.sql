@@ -206,15 +206,13 @@ BEGIN
 
   IF NEW.refund_status IS DISTINCT FROM OLD.refund_status THEN
     event_type := CASE NEW.refund_status
-      WHEN 'pending' THEN 'refund_pending'
       WHEN 'processed' THEN 'refund_processed'
       WHEN 'failed' THEN 'refund_failed'
       ELSE NULL
     END;
     IF event_type IS NOT NULL THEN
       event_title := CASE event_type
-        WHEN 'refund_pending' THEN 'Your refund is being processed'
-        WHEN 'refund_processed' THEN 'Your refund was processed'
+        WHEN 'refund_processed' THEN 'Your refund was recorded'
         ELSE 'Your refund needs attention'
       END;
       PERFORM public.create_offfeed_in_app_notification(
