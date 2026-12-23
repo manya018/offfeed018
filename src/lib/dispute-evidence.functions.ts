@@ -96,6 +96,17 @@ async function loadImages(supabase: SupabaseClient<Database>, paths: string[], l
   return images;
 }
 
+function returnReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    defective_damaged: "Defective or damaged",
+    wrong_item_colour: "Wrong item or colour",
+    not_as_described: "Not as described",
+    size_fit: "Size or fit",
+    other: "Other",
+  };
+  return labels[reason] ?? reason.replaceAll("_", " ");
+}
+
 function scoreToStatus(score: number): "verified" | "submitted" | "flagged" {
   if (score >= 75) return "verified";
   if (score >= 40) return "submitted";
@@ -352,7 +363,7 @@ export const rerunReturnAnalysis = createServerFn({ method: "POST" })
       context.supabase,
       photoPaths,
       dispatchReferencePaths,
-      `Customer return review for OFFFEED order ${order?.order_number ?? ""}. Ordered item: "${order?.product_name ?? "unknown"}", selected colour: "${order?.selected_color || "not recorded"}", selected size: "${order?.selected_size || "not recorded"}", quantity: ${order?.quantity ?? "unknown"}. Claimed return reason: ${returnRow.reason.replaceAll("_", " ")}. Customer says: "${returnRow.customer_details || evidence.notes || "no details given"}". Compare the customer photos to the ordered product photos and any dispatch photos. Explicitly state if the reason is visually supported, unsupported, or cannot be verified. Do not assume a different item from a close-up alone.`,
+      `Customer return review for OFFFEED order ${order?.order_number ?? ""}. Ordered item: "${order?.product_name ?? "unknown"}", selected colour: "${order?.selected_color || "not recorded"}", selected size: "${order?.selected_size || "not recorded"}", quantity: ${order?.quantity ?? "unknown"}. Claimed return reason: ${returnReasonLabel(returnRow.reason)}. Customer says: "${returnRow.customer_details || evidence.notes || "no details given"}". Compare the customer photos to the ordered product photos and any dispatch photos. Explicitly state if the reason is visually supported, unsupported, or cannot be verified. Do not assume a different item from a close-up alone.`,
       productReferencePaths,
     );
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
