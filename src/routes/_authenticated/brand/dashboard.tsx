@@ -1083,6 +1083,12 @@ function ReturnDisputeViewer({ orderId, open, onToggle }: { orderId: string; ope
   return <div className="mt-3 rounded-lg border border-border/80 p-3 sm:p-4">
     {loading && !data ? <p className="text-sm text-muted-foreground"><LoaderCircle className="mr-1 inline size-3.5 animate-spin"/>Loading both sides of the evidence…</p> : data && <>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Dispute viewer · {data.order.order_number} · {data.order.product_name}</p>
+      <div className="mt-3 flex items-center gap-3 rounded-lg border border-border/70 p-3">
+        {data.order.product_image_url
+          ? <img src={data.order.product_image_url} alt={data.order.product_name} className="size-20 rounded object-cover"/>
+          : <span className="grid size-20 shrink-0 place-items-center rounded bg-secondary text-muted-foreground"><Package className="size-7"/></span>}
+        <div><p className="text-sm font-medium">Ordered product reference</p><p className="mt-1 text-sm">{data.order.product_name}</p><p className="mt-1 text-xs text-muted-foreground">{[data.order.selected_color && `Colour: ${data.order.selected_color}`, data.order.selected_size && `Size: ${data.order.selected_size}`, `Quantity: ${data.order.quantity}`].filter(Boolean).join(" · ")}</p><p className="mt-1 text-xs text-muted-foreground">Catalogue photo is an appearance reference, not proof of what was packed.</p></div>
+      </div>
       <div className="mt-3 grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border/70 p-3">
           <p className="text-sm font-medium">Brand packing proof</p>
