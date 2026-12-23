@@ -36,7 +36,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM jsonb_array_elements_text(p_photo_paths) AS submitted(path)
-    WHERE submitted.path !~ ('^' || auth.uid()::text || '/[^/]+\.(jpg|jpeg|png|webp)$')
+    WHERE submitted.path !~ ('^' || auth.uid()::text || '/[^/]+\\.(jpg|jpeg|png|webp)$')
        OR submitted.path LIKE '%..%'
        OR NOT EXISTS (
          SELECT 1
