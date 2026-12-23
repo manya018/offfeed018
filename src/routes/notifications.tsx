@@ -109,12 +109,12 @@ function CustomerNotificationsPage() {
   const unread = notifications.filter((item) => !item.read_at).length;
   return <main className="mx-auto min-h-[70vh] max-w-4xl px-4 py-10 sm:px-6">
     <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-6">
-      <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">YOUR OFFFEED</p><h1 className="mt-2 font-display text-4xl">Notifications</h1><p className="mt-2 text-sm text-muted-foreground">Sale launches, reminders and last calls — all in one place.</p></div>
+      <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">YOUR OFFFEED</p><h1 className="mt-2 font-display text-4xl">Notifications</h1><p className="mt-2 text-sm text-muted-foreground">Order, delivery, return and sale updates — all in one place.</p></div>
       <span className="rounded-full border px-3 py-1 text-xs text-muted-foreground">{unread} unread</span>
     </div>
-    {!signedIn && !loading ? <div className="mt-8 rounded-2xl border border-dashed p-8 text-center"><Bell className="mx-auto size-8 text-muted-foreground"/><h2 className="mt-3 font-medium">Sign in to see your notifications</h2><p className="mt-1 text-sm text-muted-foreground">Your OFFFEED sale alerts are linked to your customer account.</p><Button asChild className="mt-4"><Link to="/profile">Sign in / Create account</Link></Button></div> : <>
+    {!signedIn && !loading ? <div className="mt-8 rounded-2xl border border-dashed p-8 text-center"><Bell className="mx-auto size-8 text-muted-foreground"/><h2 className="mt-3 font-medium">Sign in to see your notifications</h2><p className="mt-1 text-sm text-muted-foreground">Your OFFFEED updates are linked to your account.</p><Button asChild className="mt-4"><Link to="/profile">Sign in / Create account</Link></Button></div> : <>
       <section className="mt-7 rounded-2xl border p-5">
-        <h2 className="font-display text-2xl">Notification preferences</h2><p className="mt-1 text-sm text-muted-foreground">Choose how OFFFEED keeps you informed about brand sales.</p>
+        <h2 className="font-display text-2xl">Notification preferences</h2><p className="mt-1 text-sm text-muted-foreground">Choose how OFFFEED keeps you informed. In-app alerts include order and return updates; email and push currently cover sales.</p>
         <div className="mt-5 divide-y">
           <label className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Bell className="size-5 text-primary"/><span><span className="block text-sm font-medium">In-app notifications</span><span className="text-xs text-muted-foreground">Updates in your OFFFEED notification centre</span></span></span><input type="checkbox" checked={preferences.in_app_enabled} disabled={busy || loading} onChange={(e) => void savePreferences({ ...preferences, in_app_enabled: e.target.checked })} className="size-4 accent-primary"/></label>
           <label className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Mail className="size-5 text-primary"/><span><span className="block text-sm font-medium">Sale emails</span><span className="text-xs text-muted-foreground">Sale launches, reminders and ending-soon emails</span></span></span><input type="checkbox" checked={preferences.sale_email_enabled} disabled={busy || loading} onChange={(e) => void savePreferences({ ...preferences, sale_email_enabled: e.target.checked })} className="size-4 accent-primary"/></label>
@@ -123,8 +123,19 @@ function CustomerNotificationsPage() {
         <p className="mt-2 text-xs text-muted-foreground">{preferences.sale_email_enabled ? "Sale emails are on for your account. You can change this setting at any time." : "Email sale updates are off until you opt in. You can change this setting at any time."}</p>
       </section>
       <section className="mt-8"><div className="flex items-center justify-between"><h2 className="font-display text-2xl">Your updates</h2><Button variant="ghost" size="sm" onClick={() => void load()}>Refresh</Button></div>
-        {loading ? <p className="mt-5 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading notifications…</p> : notifications.length ? <div className="mt-4 divide-y border-y">{notifications.map((item) => <article key={item.id} className="flex gap-3 py-5"><span className={item.read_at ? "mt-1 size-2 shrink-0 rounded-full bg-muted" : "mt-1 size-2 shrink-0 rounded-full bg-primary"}/><div className="min-w-0 flex-1"><p className="font-medium">{item.title}</p><p className="mt-1 text-sm text-muted-foreground">{item.body}</p><p className="mt-2 text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString("en-IN")}</p></div>{!item.read_at && <Button size="sm" variant="ghost" onClick={() => void markRead(item.id)}><Check className="size-4"/> <span className="sr-only">Mark as read</span></Button>}</article>)}</div> : <div className="mt-4 rounded-xl border border-dashed p-8 text-center"><Bell className="mx-auto size-7 text-muted-foreground"/><p className="mt-3 font-medium">You're all caught up</p><p className="mt-1 text-sm text-muted-foreground">New sale announcements will appear here.</p></div>}
+        {loading ? <p className="mt-5 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin"/>Loading notifications…</p> : notifications.length ? <div className="mt-4 divide-y border-y">{notifications.map((item) => <article key={item.id} className="flex gap-3 py-5"><span className={item.read_at ? "mt-1 size-2 shrink-0 rounded-full bg-muted" : "mt-1 size-2 shrink-0 rounded-full bg-primary"}/><div className="min-w-0 flex-1"><p className="font-medium">{item.title}</p><p className="mt-1 text-sm text-muted-foreground">{item.body}</p><p className="mt-2 text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString("en-IN")}</p><NotificationLink data={item.data}/></div>{!item.read_at && <Button size="sm" variant="ghost" onClick={() => void markRead(item.id)}><Check className="size-4"/> <span className="sr-only">Mark as read</span></Button>}</article>)}</div> : <div className="mt-4 rounded-xl border border-dashed p-8 text-center"><Bell className="mx-auto size-7 text-muted-foreground"/><p className="mt-3 font-medium">You're all caught up</p><p className="mt-1 text-sm text-muted-foreground">Order, delivery, return and sale updates will appear here.</p></div>}
       </section>
     </>}
   </main>;
+}
+
+function NotificationLink({ data }: { data: unknown }) {
+  const url = getNotificationUrl(data);
+  return url ? <a href={url} className="mt-2 inline-block text-sm font-medium text-primary underline underline-offset-4">View update</a> : null;
+}
+
+function getNotificationUrl(data: unknown): string | null {
+  if (!data || typeof data !== "object" || !("url" in data)) return null;
+  const url = (data as { url?: unknown }).url;
+  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : null;
 }
