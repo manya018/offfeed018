@@ -173,7 +173,7 @@ export const getAdminReturns = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: returns, error } = await supabaseAdmin
       .from("order_returns")
-      .select("id, order_id, customer_user_id, brand_user_id, reason, customer_details, evidence_url, status, brand_response, return_tracking_provider, return_tracking_number, return_tracking_url, commission_decision, commission_amount, refund_amount, refund_status, refund_reference, created_at, updated_at")
+      .select("id, order_id, customer_user_id, brand_user_id, reason, customer_details, evidence_url, status, brand_response, return_tracking_provider, return_tracking_number, return_tracking_url, shadowfax_return_booking_status, shadowfax_return_failure_message, commission_decision, commission_amount, refund_amount, refund_status, refund_reference, created_at, updated_at")
       .order("created_at", { ascending: false })
       .limit(200);
     if (error) {
@@ -193,6 +193,66 @@ export const getAdminReturns = createServerFn({ method: "GET" })
       order: orderById.get(item.order_id) ?? null,
       brand: brandByUserId.get(item.brand_user_id) ?? null,
     }));
+  });
+
+
+export const resolveAdminReturn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    returnId: z.string().uuid(),
+    decision: z.enum(["approved", "rejected"]),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    requireOwner(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: current, error: readError } = await supabaseAdmin
+      .from("order_returns")
+      .select("id, order_id, reason, status")
+      .eq("id", data.returnId)
+      .maybeSingle();
+    if (readError || !current) throw new Error("This return request could not be found.");
+    if (current.status !== "disputed") throw new Error("Only disputed return requests can be resolved here.");
+
+    const updates = data.decision === "approved"
+      ? {
+          status: "approved",
+          commission_decision: current.reason === "size_fit" ? "reverse_fit_return"
+            : ["defective_damaged", "wrong_item_colour", "not_as_described"].includes(current.reason) ? "retain_brand_fault"
+            : "pending_review",
+          refund_status: "pending",
+          updated_at: new Date().toISOString(),
+        }
+      : {
+          status: "rejected",
+          commission_decision: "not_applicable",
+          refund_status: "not_started",
+          updated_at: new Date().toISOString(),
+        };
+
+    let previousOrderStatus: string | null = null;
+    if (data.decision === "rejected") {
+      const { data: order, error: orderReadError } = await supabaseAdmin
+        .from("brand_orders").select("status").eq("id", current.order_id).maybeSingle();
+      if (orderReadError || !order) throw new Error("The order could not be loaded for this return.");
+      previousOrderStatus = order.status;
+      if (previousOrderStatus === "return_requested") {
+        const { error: orderUpdateError } = await supabaseAdmin.from("brand_orders")
+          .update({ status: "delivered", updated_at: new Date().toISOString() }).eq("id", current.order_id);
+        if (orderUpdateError) throw new Error("The order could not be restored after declining the return.");
+      }
+    }
+
+    const { data: resolved, error: updateError } = await supabaseAdmin
+      .from("order_returns").update(updates).eq("id", current.id).eq("status", "disputed")
+      .select("id, status, order_id").maybeSingle();
+    if (updateError || !resolved) {
+      if (data.decision === "rejected" && previousOrderStatus === "return_requested") {
+        await supabaseAdmin.from("brand_orders")
+          .update({ status: "return_requested", updated_at: new Date().toISOString() }).eq("id", current.order_id);
+      }
+      throw new Error("The disputed return could not be resolved. Refresh and try again.");
+    }
+    return resolved;
   });
 
 export const getAdminTrustCases = createServerFn({ method: "GET" })
