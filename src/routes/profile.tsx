@@ -363,7 +363,7 @@ function ProfilePage() {
                   : <p className="mt-2 text-sm text-muted-foreground">Courier tracking will appear here after dispatch.</p>}
               </div>
             </div>}
-            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {request.reason.replaceAll("_", " ")}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
+            {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {returnReasonLabel(request.reason)}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div><p className="mt-2 text-sm text-muted-foreground">Refund status: {request.refund_status.replaceAll("_", " ")}. Refunds are not processed automatically by OFFFEED yet.</p>{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
           {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();
@@ -486,6 +486,17 @@ function ProfilePage() {
     </div>
   </main>;
 }
+function returnReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    defective_damaged: "Defective or damaged",
+    wrong_item_colour: "Wrong item or colour",
+    not_as_described: "Not as described",
+    size_fit: "Size or fit",
+    other: "Other",
+  };
+  return labels[reason] ?? reason.replaceAll("_", " ");
+}
+
 function formatOrderDate(value: string) {
   return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
