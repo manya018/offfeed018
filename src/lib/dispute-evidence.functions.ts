@@ -294,12 +294,14 @@ export const submitReturnEvidence = createServerFn({ method: "POST" })
     });
     const { data: order, error: orderError } = await context.supabase
       .from("brand_orders")
-      .select("id, customer_user_id, status, order_number, product_name")
+      .select("id, customer_user_id, status, order_number, product_name, delivered_at")
       .eq("id", data.orderId)
       .maybeSingle();
     if (orderError || !order) throw new Error("We couldn't find that order.");
     if (order.customer_user_id !== context.userId) throw new Error("That order isn't on your account.");
     if (order.status !== "delivered") throw new Error("Returns open once the order is delivered.");
+    if (!order.delivered_at) throw new Error("We couldn’t verify the delivery date for this return.");
+    if (Date.now() > new Date(order.delivered_at).getTime() + 7 * 24 * 60 * 60 * 1000) throw new Error("The 7-day return window has ended.");
 
     const { data: returnId, error: returnError } = await context.supabase
       .rpc("request_offfeed_return_with_evidence", {
