@@ -366,7 +366,7 @@ function ProfilePage() {
               </div>
             </div>}
             {returnRequests.filter((request) => request.order_id === order.id).map((request) => <div key={request.id} className="mt-4 rounded-lg border border-border bg-muted/40 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Return request · {returnReasonLabel(request.reason)}</p><span className="rounded-full bg-secondary px-3 py-1 text-xs capitalize">{request.status.replaceAll("_", " ")}</span></div>{request.status === "approved" && <p className="mt-2 text-sm text-muted-foreground">Return pickup: {request.shadowfax_return_booking_status === "booked" ? "booked" : request.shadowfax_return_booking_status === "booking" ? "booking in progress" : request.shadowfax_return_booking_status === "unknown" ? "booking outcome needs checking" : request.shadowfax_return_booking_status === "rejected" ? "not booked" : "not booked yet"}</p>}{request.shadowfax_return_failure_message && <p className="mt-2 text-sm text-destructive">Shadowfax: {request.shadowfax_return_failure_message}</p>}{request.return_tracking_number && <p className="mt-2 text-sm">Shadowfax return AWB: <strong>{request.return_tracking_number}</strong>{request.shadowfax_return_status_display ? " · " + request.shadowfax_return_status_display : ""}{request.return_tracking_location ? " · " + request.return_tracking_location : ""}</p>}{request.brand_response && <p className="mt-2 text-sm">Brand response: {request.brand_response}</p>}<p className="mt-2 text-xs text-muted-foreground">Last updated {new Date(request.updated_at).toLocaleDateString("en-IN")}</p></div>)}
-          {order.status === "delivered" && <div className="mt-4 border-t border-border pt-4">
+          {order.status === "delivered" && !returnRequests.some((request) => request.order_id === order.id) && <div className="mt-4 border-t border-border pt-4">
             {returnOrderId === order.id ? <form className="space-y-3" onSubmit={async (event) => {
               event.preventDefault();
               setReturnFormError("");
@@ -458,7 +458,7 @@ function ProfilePage() {
               {returnBusy && <p role="status" className="text-sm text-muted-foreground">{returnProgress || "Submitting your request…"}</p>}
               <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={returnBusy}>{returnBusy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : null}{returnBusy ? (returnProgress || "Submitting…") : "Submit return request"}</Button><Button type="button" variant="outline" onClick={() => setReturnOrderId("")}>Cancel</Button></div>
               {returnPhotoFiles.length < 2 && <p className="text-xs text-muted-foreground">Add at least 2 photos to submit a return request.</p>}
-            </form> : <Button variant="outline" onClick={() => { setReturnOrderId(order.id); setReturnReason("size_fit"); setReturnDetails(""); setReturnEvidence(""); setReturnPhotoFiles([]); }}>Request a return</Button>}
+            </form> : <div>{order.delivered_at && Date.now() <= getReturnDeadline(order.delivered_at).getTime() ? <><p className="mb-2 text-xs text-muted-foreground">Return requests are available for 7 days after delivery, until {formatReturnDeadline(order.delivered_at)}.</p><Button variant="outline" onClick={() => { setReturnOrderId(order.id); setReturnReason("size_fit"); setReturnDetails(""); setReturnEvidence(""); setReturnPhotoFiles([]); }}>Request a return</Button></> : <p className="text-xs text-muted-foreground">{order.delivered_at ? `The 7-day return window ended on ${formatReturnDeadline(order.delivered_at)}.` : "The delivery date is unavailable, so a return deadline cannot be shown. Please contact OFFFEED support."}</p>}</div>}
           </div>}</article>)}</div>}
         </section>}
 
@@ -497,6 +497,14 @@ function returnReasonLabel(reason: string) {
     other: "Other",
   };
   return labels[reason] ?? reason.replaceAll("_", " ");
+}
+
+function getReturnDeadline(deliveredAt: string) {
+  return new Date(new Date(deliveredAt).getTime() + 7 * 24 * 60 * 60 * 1000);
+}
+
+function formatReturnDeadline(deliveredAt: string) {
+  return getReturnDeadline(deliveredAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function formatOrderDate(value: string) {
