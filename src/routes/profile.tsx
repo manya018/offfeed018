@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { EVIDENCE_BUCKET, submitReturnEvidence } from "@/lib/dispute-evidence.functions";
 
-type Order = { id: string; order_number: string; product_name: string; quantity: number; unit_price: number | string; status: string; payment_status: string; created_at: string; estimated_delivery_start?: string | null; estimated_delivery_end?: string | null; tracking_provider?: string | null; tracking_number?: string | null; tracking_url?: string | null; dispatched_at?: string | null; delivered_at?: string | null };
+type Order = { id: string; order_number: string; product_name: string; product_image_url?: string | null; quantity: number; unit_price: number | string; status: string; payment_status: string; created_at: string; estimated_delivery_start?: string | null; estimated_delivery_end?: string | null; tracking_provider?: string | null; tracking_number?: string | null; tracking_url?: string | null; dispatched_at?: string | null; delivered_at?: string | null };
 type Address = { id: string; label: string; line1: string; line2?: string | null; city: string; state: string; pin_code: string; landmark?: string | null; is_default: boolean };
 
 export const Route = createFileRoute("/profile")({
@@ -138,12 +138,32 @@ function ProfilePage() {
       setProfilePhone(currentUser?.user_metadata?.phone || currentUser?.phone || "");
       if (currentUser) {
         const [orderResult, addressResult, returnResult] = await Promise.all([
-          client.from("brand_orders").select("id,order_number,product_name,quantity,unit_price,status,payment_status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_provider,tracking_number,tracking_url,dispatched_at,delivered_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
+          client.from("brand_orders").select("id,order_number,product_name,product_id,quantity,unit_price,status,payment_status,created_at,estimated_delivery_start,estimated_delivery_end,tracking_provider,tracking_number,tracking_url,dispatched_at,delivered_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
           client.from("customer_addresses").select("id,label,line1,line2,city,state,pin_code,landmark,is_default").eq("user_id", currentUser.id).order("is_default", { ascending: false }).order("created_at", { ascending: false }),
           client.from("order_returns").select("id,order_id,status,reason,brand_response,refund_status,return_tracking_provider,return_tracking_number,return_tracking_url,shadowfax_return_status_display,return_tracking_location,updated_at").eq("customer_user_id", currentUser.id).order("created_at", { ascending: false }),
         ]);
         if (orderResult.error) console.error("Could not load order history", orderResult.error);
-        else setOrders(orderResult.data ?? []);
+        else {
+          const orderRows = orderResult.data ?? [];
+          const productIds = [...new Set(orderRows.map((row: any) => row.product_id).filter((id: unknown): id is string => typeof id === "string"))];
+          const { data: products, error: productsError } = productIds.length
+            ? await client.from("brand_products").select("id,image_path,image_paths").in("id", productIds)
+            : { data: [], error: null };
+          if (productsError) console.error("Could not load order product images", productsError);
+          const productById = new Map((products ?? []).map((product: any) => [product.id, product]));
+          const imagePaths = [...new Set((products ?? []).flatMap((product: any) => [product.image_path, ...(product.image_paths ?? [])])
+            .filter((path: unknown): path is string => typeof path === "string" && Boolean(path) && !path.startsWith("https://")))];
+          const { data: signedImages } = imagePaths.length
+            ? await client.storage.from("brand-product-images").createSignedUrls(imagePaths, 3600)
+            : { data: [] as Array<{ path: string; signedUrl: string | null }> | null };
+          const imageByPath = new Map((signedImages ?? []).map((image: any) => [image.path, image.signedUrl ?? ""]));
+          setOrders(orderRows.map((order: any) => {
+            const product = productById.get(order.product_id) as { image_path?: string | null; image_paths?: string[] } | undefined;
+            const imagePath = product?.image_path || product?.image_paths?.[0] || null;
+            const imageUrl = imagePath?.startsWith("https://") ? imagePath : imagePath ? imageByPath.get(imagePath) ?? null : null;
+            return { ...order, product_image_url: imageUrl };
+          }));
+        }
         if (addressResult.error) console.error("Could not load saved addresses", addressResult.error);
         else setAddresses(addressResult.data ?? []);
         if (returnResult.error) {
@@ -321,7 +341,10 @@ function ProfilePage() {
           {accountLoading ? <Loading/> : !user ? <Empty title="Sign in to view your orders" body="Your account orders will appear here after you sign in."/> : orders.length===0 ? <Empty title="No orders yet" body="When you place an order on OFFFEED, its status and delivery updates will appear here." action={<Button asChild><Link to="/discover">Discover brands</Link></Button>}/> : <div className="mt-5 space-y-3">{orders.map((order)=><article key={order.id} className="rounded-xl border border-border bg-card p-5">
             <button type="button" onClick={() => setExpandedOrderId((current) => current === order.id ? null : order.id)} aria-expanded={expandedOrderId === order.id} className="w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <span className="flex flex-wrap items-center justify-between gap-3">
-                <span><span className="block text-xs text-muted-foreground">Order {order.order_number}</span><span className="mt-1 block font-medium">{order.product_name} × {order.quantity}</span><span className="mt-1 block text-sm text-muted-foreground">Placed {formatOrderDate(order.created_at)}</span></span>
+                <span className="flex min-w-0 items-center gap-3">
+                  {order.product_image_url ? <img src={order.product_image_url} alt={order.product_name} loading="lazy" className="size-16 shrink-0 rounded-lg border border-border object-cover"/> : <span className="grid size-16 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-muted-foreground"><Package className="size-6"/></span>}
+                  <span className="min-w-0"><span className="block text-xs text-muted-foreground">Order {order.order_number}</span><span className="mt-1 block font-medium">{order.product_name} × {order.quantity}</span><span className="mt-1 block text-sm text-muted-foreground">Placed {formatOrderDate(order.created_at)}</span></span>
+                </span>
                 <span className="flex items-center gap-3"><span className="text-right"><span className="block font-medium">₹{(Number(order.unit_price)*order.quantity).toLocaleString("en-IN")}</span><span className="mt-2 inline-block rounded-full bg-secondary px-3 py-1 text-xs capitalize">{order.status.replaceAll("_"," ")}</span></span><ChevronDown className={`size-4 transition-transform ${expandedOrderId === order.id ? "rotate-180" : ""}`}/></span>
               </span>
               <span className="mt-3 block text-xs text-primary">{expandedOrderId === order.id ? "Hide order details" : "View order progress, tracking and delivery estimate"}</span>
