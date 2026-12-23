@@ -224,7 +224,7 @@ export const resolveAdminReturn = createServerFn({ method: "POST" })
         }
       : {
           status: "rejected",
-          commission_decision: "not_applicable",
+          commission_decision: null,
           refund_status: "not_started",
           updated_at: new Date().toISOString(),
         };
