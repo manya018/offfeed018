@@ -1057,6 +1057,17 @@ function BrandReturnsSection() {
   </section>;
 }
 
+function returnReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    defective_damaged: "Defective or damaged",
+    wrong_item_colour: "Wrong item or colour",
+    not_as_described: "Not as described",
+    size_fit: "Size or fit",
+    other: "Other",
+  };
+  return labels[reason] ?? reason.replaceAll("_", " ");
+}
+
 function ReturnDisputeViewer({ orderId, open, onToggle }: { orderId: string; open: boolean; onToggle: () => void }) {
   const [data, setData] = useState<DisputeViewerData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1103,7 +1114,7 @@ function ReturnDisputeViewer({ orderId, open, onToggle }: { orderId: string; ope
           <p className="text-sm font-medium">Customer return proof</p>
           {data.returns.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No return requests on this order.</p>}
           {data.returns.map((item) => <div key={item.id} className="mt-2 border-t border-border/60 pt-2 first:border-0 first:pt-0">
-            <p className="text-xs text-muted-foreground">{item.reason.replaceAll("_", " ")} · {item.status.replaceAll("_", " ")}</p>
+            <p className="text-xs text-muted-foreground">{returnReasonLabel(item.reason)} · {item.status.replaceAll("_", " ")}</p>
             {item.evidence ? <>
               <div className="mt-2 grid grid-cols-3 gap-2">{item.evidence.photos.map((photo) => <img key={photo.path} src={photo.url} alt="Customer return proof" className="aspect-square w-full rounded object-cover"/>)}</div>
               {item.evidence.notes && <p className="mt-2 text-xs">{item.evidence.notes}</p>}
