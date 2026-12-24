@@ -370,3 +370,60 @@ export const getActiveSaleProducts = createServerFn({ method: "GET" })
     } });
     return products.filter((product) => product.salePrice != null && product.salePrice > 0 && product.salePrice < product.price);
   });
+
+
+const wishlistProductsInput = z.object({
+  productIds: z.array(z.string().trim().min(1).max(100)).max(100),
+});
+
+/** Resolve a customer's liked product IDs into the same safe public product shape used by Discover. */
+export const getWishlistProducts = createServerFn({ method: "GET" })
+  .inputValidator((input) => wishlistProductsInput.parse(input))
+  .handler(async ({ data }) => {
+    if (!data.productIds.length) return [] as ProductWithBrand[];
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabase = supabaseAdmin;
+    let { data: rows, error } = await supabase.from("brand_products")
+      .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, created_at")
+      .in("id", data.productIds)
+      .eq("status", "published")
+      .eq("brand_approved", true);
+    if (error && /ar_image_path|ar_width_mm|ar_height_mm|in_stock|schema cache/i.test(error.message ?? "")) {
+      const fallback = await supabase.from("brand_products")
+        .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, image_paths, sizes, size_chart, colors, tags, audience, created_at")
+        .in("id", data.productIds).eq("status", "published").eq("brand_approved", true);
+      if (fallback.error) throw new Error("Your liked products could not be loaded.");
+      rows = (fallback.data ?? []).map((row) => ({ ...row, ar_image_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true })) as typeof rows;
+      error = null;
+    }
+    if (error) throw new Error("Your liked products could not be loaded.");
+    const brandIds = [...new Set((rows ?? []).map((row) => row.brand_application_id))];
+    if (!brandIds.length) return [] as ProductWithBrand[];
+    const { data: brands, error: brandError } = await supabase.from("brand_applications")
+      .select("id, public_handle, brand_name, category").in("id", brandIds).eq("status", "approved");
+    if (brandError) throw new Error("Brand details for your liked products could not be loaded.");
+    const brandById = new Map((brands ?? []).filter((brand) => brand.public_handle).map((brand) => [brand.id, brand]));
+    const paths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, ...(row.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
+    const signed = new Map<string, string>();
+    if (paths.length) {
+      const { data: files, error: imageError } = await supabase.storage.from("brand-product-images").createSignedUrls(paths, 3600);
+      if (imageError) console.warn("[OFFFEED wishlist] Some product images could not be signed:", imageError.message);
+      for (const file of files ?? []) if (file.path && file.signedUrl && !file.error) signed.set(file.path, file.signedUrl);
+    }
+    const products: ProductWithBrand[] = (rows ?? []).flatMap((row) => {
+      const brand = brandById.get(row.brand_application_id);
+      if (!brand?.public_handle) return [];
+      return [{
+        id: row.id, productName: row.product_name, description: row.description, category: row.category,
+        price: Number(row.price), productUrl: row.product_url,
+        imageUrl: getImageUrl(row.image_path, signed),
+        imageUrls: (row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : []).map((path) => getImageUrl(path, signed)).filter((url): url is string => Boolean(url)),
+        arImageUrl: getImageUrl(row.ar_image_path, signed), arWidthMm: row.ar_width_mm, arHeightMm: row.ar_height_mm,
+        inStock: row.in_stock !== false, sizes: row.sizes, sizeChart: normalizeProductSizeChart(row.size_chart),
+        colors: row.colors, tags: row.tags, audience: row.audience, createdAt: row.created_at,
+        brand: { name: brand.brand_name, handle: brand.public_handle, category: brand.category },
+      }];
+    });
+    const byId = new Map(products.map((product) => [product.id, product]));
+    return data.productIds.flatMap((id) => byId.has(id) ? [byId.get(id)!] : []);
+  });
