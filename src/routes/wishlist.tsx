@@ -3,12 +3,11 @@ import { Heart, LoaderCircle, Bookmark, Plus, Trash2, X, Layers } from "lucide-r
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { himLooks, looks, type Look } from "@/lib/offfeed-data";
-import { readLikedLookIds, syncWishlistWithAccount, readReferenceInspirations, readSavedReferenceInspirationIds, getWishlistProducts } from "@/lib/look-collections";
-import { readLikedProductIds } from "@/lib/look-collections";
+import { readLikedLookIds, readLikedProductIds, syncWishlistWithAccount, readReferenceInspirations, readSavedReferenceInspirationIds } from "@/lib/look-collections";
+import { getWishlistProducts, type ProductWithBrand } from "@/lib/public-brand.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PublicProductCard } from "@/components/public-product-card";
 import { createMoodboard, deleteMoodboard, readMoodboards, removeMoodboardItem, moodboardsEventName, type Moodboard } from "@/lib/moodboards";
-import type { ProductWithBrand } from "@/lib/public-brand.functions";
 
 export const Route = createFileRoute("/wishlist")({
   head: () => ({ meta: [{ title: "My Wishlist — OFFFEED" }, { name: "description", content: "Your liked products, looks and personal moodboards." }] }),
