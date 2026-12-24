@@ -111,4 +111,3 @@ export function toggleSavedReferenceInspiration(item: ReferenceInspiration) {
 }
 export function readSavedReferenceInspirationIds() { return readIds(SAVED_REFERENCE_KEY); }
 
-export { getWishlistProducts } from "@/lib/public-brand.functions";
