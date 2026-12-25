@@ -17,20 +17,33 @@ function playNotificationChime() {
     const audio = new AudioContextClass();
     if (audio.state === "suspended") void audio.resume();
     const now = audio.currentTime;
-    [880, 1174].forEach((frequency, index) => {
+    // A quiet, rounded three-note "bloom" rather than a sharp alert.
+    [523.25, 659.25, 783.99].forEach((frequency, index) => {
+      const start = now + index * 0.16;
       const oscillator = audio.createOscillator();
+      const overtone = audio.createOscillator();
       const gain = audio.createGain();
+      const overtoneGain = audio.createGain();
       oscillator.type = "sine";
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, now + index * 0.13);
-      gain.gain.exponentialRampToValueAtTime(0.12, now + index * 0.13 + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.13 + 0.22);
+      overtone.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, start);
+      overtone.frequency.setValueAtTime(frequency * 2.01, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.045, start + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.72);
+      overtoneGain.gain.setValueAtTime(0.0001, start);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.008, start + 0.04);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.34);
       oscillator.connect(gain);
+      overtone.connect(overtoneGain);
       gain.connect(audio.destination);
-      oscillator.start(now + index * 0.13);
-      oscillator.stop(now + index * 0.13 + 0.24);
+      overtoneGain.connect(audio.destination);
+      oscillator.start(start);
+      overtone.start(start);
+      oscillator.stop(start + 0.75);
+      overtone.stop(start + 0.36);
     });
-    window.setTimeout(() => void audio.close(), 800);
+    window.setTimeout(() => void audio.close(), 1500);
   } catch { /* Audio is optional and may be blocked by browser policy. */ }
 }
 
