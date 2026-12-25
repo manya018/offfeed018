@@ -22,20 +22,10 @@ async function rpc(env, name, args) {
 }
 
 async function deleteExpiredSubscription(env, endpoint) {
-  const url = new URL(`${env.SUPABASE_URL}/rest/v1/customer_push_subscriptions`);
-  url.searchParams.set("endpoint", `eq.${endpoint}`);
-  const response = await fetch(url, {
-    method: "DELETE",
-    headers: {
-      apikey: env.SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
-      Prefer: "return=minimal",
-    },
+  await rpc(env, "offfeed_remove_push_subscription", {
+    p_worker_secret: env.OFFFEED_WORKER_SECRET,
+    p_endpoint: endpoint,
   });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Could not remove expired subscription (${response.status}): ${text.slice(0, 300)}`);
-  }
 }
 
 async function processJobs(env) {
