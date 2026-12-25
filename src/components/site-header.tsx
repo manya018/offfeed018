@@ -7,6 +7,33 @@ import { offfeedCartEventName, readOfffeedCart } from "@/lib/cart";
 import { supabase } from "@/integrations/supabase/client";
 import { getCustomerNotifications } from "@/lib/customer-notifications.functions";
 
+const NOTIFICATION_SOUND_EVENT = "offfeed-notification-sound-change";
+const NOTIFICATION_SOUND_KEY = "offfeed-notification-sound-enabled";
+
+function playNotificationChime() {
+  try {
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+    const audio = new AudioContextClass();
+    if (audio.state === "suspended") void audio.resume();
+    const now = audio.currentTime;
+    [880, 1174].forEach((frequency, index) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now + index * 0.13);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + index * 0.13 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.13 + 0.22);
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(now + index * 0.13);
+      oscillator.stop(now + index * 0.13 + 0.24);
+    });
+    window.setTimeout(() => void audio.close(), 800);
+  } catch { /* Audio is optional and may be blocked by browser policy. */ }
+}
+
 const links = [
   { label: "Home", to: "/" as const },
   { label: "Discover", to: "/discover" as const },
@@ -26,18 +53,51 @@ export function SiteHeader() {
   const currentSearch = useRouterState({ select: (state) => state.location.search as { category?: string; view?: string } });
   const isHomeCollection = currentSearch.category === "home";
   useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let disposed = false;
+    let refreshTimer: number | undefined;
+    let soundEnabled = window.localStorage.getItem("offfeed-notification-sound-enabled") === "true";
+    const onSoundChange = (event: Event) => {
+      soundEnabled = (event as CustomEvent<boolean>).detail;
+    };
+    window.addEventListener("offfeed-notification-sound-change", onSoundChange);
     const refreshNotifications = async () => {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) { setUnreadNotifications(0); return; }
         const result = await getCustomerNotifications();
         setUnreadNotifications((result.notifications ?? []).filter((item: { read_at: string | null }) => !item.read_at).length);
-      } catch { setUnreadNotifications(0); }
+      } catch { /* Keep the last known count during transient network errors. */ }
+    };
+    const connectRealtime = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (disposed || !user) return;
+      channel = supabase.channel(`offfeed-notifications-${user.id}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, () => {
+          void refreshNotifications();
+          if (soundEnabled) playNotificationChime();
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, () => {
+          void refreshNotifications();
+        })
+        .subscribe();
     };
     void refreshNotifications();
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => { window.setTimeout(() => { void refreshNotifications(); }, 0); });
+    void connectRealtime();
+    // Keep the badge fresh if Realtime is temporarily disconnected or unavailable.
+    refreshTimer = window.setInterval(() => { void refreshNotifications(); }, 20000);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      window.setTimeout(() => { void refreshNotifications(); void connectRealtime(); }, 0);
+    });
     window.addEventListener("focus", refreshNotifications);
-    return () => { subscription.unsubscribe(); window.removeEventListener("focus", refreshNotifications); };
+    return () => {
+      disposed = true;
+      if (refreshTimer) window.clearInterval(refreshTimer);
+      if (channel) void supabase.removeChannel(channel);
+      subscription.unsubscribe();
+      window.removeEventListener("focus", refreshNotifications);
+      window.removeEventListener("offfeed-notification-sound-change", onSoundChange);
+    };
   }, []);
   useEffect(() => {
     const syncBag = () => setBagCount(readOfffeedCart().reduce((sum, item) => sum + item.quantity, 0));
