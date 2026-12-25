@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, BellOff, Check, LoaderCircle, Mail, Smartphone } from "lucide-react";
+import { Bell, BellOff, Check, LoaderCircle, Mail, Smartphone, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,6 +25,7 @@ function CustomerNotificationsPage() {
   const [preferences, setPreferences] = useState({ in_app_enabled: true, sale_email_enabled: false, push_enabled: false });
   const [pushSupported, setPushSupported] = useState(false);
   const [pushSubscribedOnDevice, setPushSubscribedOnDevice] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
   const pushPublicKey = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env.VITE_VAPID_PUBLIC_KEY;
   const pushConfigured = Boolean(pushPublicKey);
 
@@ -45,6 +46,7 @@ function CustomerNotificationsPage() {
   useEffect(() => {
     const supported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     setPushSupported(supported);
+    setSoundEnabled(window.localStorage.getItem("offfeed-notification-sound-enabled") === "true");
     if (supported) {
       void navigator.serviceWorker.getRegistration()
         .then((registration) => registration?.pushManager.getSubscription())
@@ -117,6 +119,7 @@ function CustomerNotificationsPage() {
         <h2 className="font-display text-2xl">Notification preferences</h2><p className="mt-1 text-sm text-muted-foreground">Choose how OFFFEED keeps you informed. In-app alerts include order and return updates; email and push currently cover sales.</p>
         <div className="mt-5 divide-y">
           <label className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Bell className="size-5 text-primary"/><span><span className="block text-sm font-medium">In-app notifications</span><span className="text-xs text-muted-foreground">Updates in your OFFFEED notification centre</span></span></span><input type="checkbox" checked={preferences.in_app_enabled} disabled={busy || loading} onChange={(e) => void savePreferences({ ...preferences, in_app_enabled: e.target.checked })} className="size-4 accent-primary"/></label>
+          <label className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Volume2 className="size-5 text-primary"/><span><span className="block text-sm font-medium">Notification sound</span><span className="text-xs text-muted-foreground">Play a soft chime for new in-app alerts while OFFFEED is open</span></span></span><input type="checkbox" checked={soundEnabled} disabled={busy || loading} onChange={(e) => { const enabled = e.target.checked; setSoundEnabled(enabled); window.localStorage.setItem("offfeed-notification-sound-enabled", String(enabled)); window.dispatchEvent(new CustomEvent("offfeed-notification-sound-change", { detail: enabled })); }} className="size-4 accent-primary"/></label>
           <label className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Mail className="size-5 text-primary"/><span><span className="block text-sm font-medium">Sale emails</span><span className="text-xs text-muted-foreground">Sale launches, reminders and ending-soon emails</span></span></span><input type="checkbox" checked={preferences.sale_email_enabled} disabled={busy || loading} onChange={(e) => void savePreferences({ ...preferences, sale_email_enabled: e.target.checked })} className="size-4 accent-primary"/></label>
           <div className="flex items-center justify-between gap-4 py-4"><span className="flex items-center gap-3"><Smartphone className="size-5 text-primary"/><span><span className="block text-sm font-medium">Browser push notifications</span><span className="text-xs text-muted-foreground">{!pushSupported ? "This browser does not support push notifications" : !pushConfigured ? "Push alerts are not configured on this site yet" : "Alerts on this device, even when OFFFEED is closed"}</span></span></span>{pushSubscribedOnDevice ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void disablePush()}><BellOff className="mr-2 size-4"/>Disable</Button> : <Button size="sm" disabled={busy || loading || !pushSupported || !pushConfigured} onClick={() => void enablePush()}>{busy ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : <Bell className="mr-2 size-4"/>}Enable</Button>}</div>
         </div>
