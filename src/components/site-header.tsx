@@ -72,6 +72,7 @@ export function SiteHeader() {
     const connectRealtime = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (disposed || !user) return;
+      if (channel) { void supabase.removeChannel(channel); channel = null; }
       channel = supabase.channel(`offfeed-notifications-${user.id}`)
         .on("postgres_changes", { event: "INSERT", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, () => {
           void refreshNotifications();
