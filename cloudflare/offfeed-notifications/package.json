@@ -1,0 +1,8 @@
+{
+  "name": "offfeed-notifications-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable/web-push": "^1.0.0"
+  }
+}
