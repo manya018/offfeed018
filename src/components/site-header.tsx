@@ -17,20 +17,33 @@ function playNotificationChime() {
     const audio = new AudioContextClass();
     if (audio.state === "suspended") void audio.resume();
     const now = audio.currentTime;
-    [880, 1174].forEach((frequency, index) => {
+    // A gentle major-triad sparkle: softer, rounder and less sharp than the first chime.
+    [523.25, 659.25, 783.99].forEach((frequency, index) => {
+      const startAt = now + index * 0.16;
       const oscillator = audio.createOscillator();
+      const overtone = audio.createOscillator();
       const gain = audio.createGain();
+      const overtoneGain = audio.createGain();
       oscillator.type = "sine";
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, now + index * 0.13);
-      gain.gain.exponentialRampToValueAtTime(0.12, now + index * 0.13 + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.13 + 0.22);
+      oscillator.frequency.setValueAtTime(frequency, startAt);
+      overtone.type = "sine";
+      overtone.frequency.setValueAtTime(frequency * 2, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.052, startAt + 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.58);
+      overtoneGain.gain.setValueAtTime(0.0001, startAt);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.009, startAt + 0.06);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.34);
       oscillator.connect(gain);
+      overtone.connect(overtoneGain);
       gain.connect(audio.destination);
-      oscillator.start(now + index * 0.13);
-      oscillator.stop(now + index * 0.13 + 0.24);
+      overtoneGain.connect(audio.destination);
+      oscillator.start(startAt);
+      overtone.start(startAt);
+      oscillator.stop(startAt + 0.62);
+      overtone.stop(startAt + 0.38);
     });
-    window.setTimeout(() => void audio.close(), 800);
+    window.setTimeout(() => void audio.close(), 1400);
   } catch { /* Audio is optional and may be blocked by browser policy. */ }
 }
 
