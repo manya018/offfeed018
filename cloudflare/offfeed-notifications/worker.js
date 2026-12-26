@@ -107,5 +107,19 @@ export default {
       console.error("OFFFEED push worker failed", error);
       throw error;
     }));
+    // The same two-minute cron can also dispatch due sale notifications.
+    // Keep the endpoint locked by the Edge Function's test-user/live-send guard.
+    if (env.SALE_NOTIFICATION_FUNCTION_URL && env.SALE_NOTIFICATION_CRON_SECRET) {
+      ctx.waitUntil(fetch(env.SALE_NOTIFICATION_FUNCTION_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.SALE_NOTIFICATION_CRON_SECRET}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }).then(async (response) => {
+        if (!response.ok) console.error("OFFFEED sale notification dispatcher failed", response.status, (await response.text()).slice(0, 500));
+      }).catch((error) => console.error("OFFFEED sale dispatcher request failed", error)));
+    }
   },
 };
