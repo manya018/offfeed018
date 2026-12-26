@@ -41,6 +41,21 @@ async function processWhatsAppJobs(env) {
   if (!graphVersion) throw new Error("WHATSAPP_GRAPH_VERSION is required.");
   for (const job of Array.isArray(jobs) ? jobs : []) {
     try {
+      const permission = await rpc(env, "offfeed_whatsapp_can_send", {
+        p_worker_secret: env.OFFFEED_WORKER_SECRET,
+        p_job_id: job.job_id,
+      });
+      if (!permission) {
+        await rpc(env, "offfeed_finish_whatsapp_job", {
+          p_worker_secret: env.OFFFEED_WORKER_SECRET,
+          p_job_id: job.job_id,
+          p_status: "cancelled",
+          p_provider_message_id: null,
+          p_error: "WhatsApp consent is no longer active.",
+        });
+        continue;
+      }
+      const destinationUrl = new URL(job.destination_url || "/notifications", env.SITE_URL || "https://offfeed018.lovable.app").toString();
       const response = await fetch(`https://graph.facebook.com/${graphVersion}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
         method: "POST",
         headers: {
@@ -60,7 +75,7 @@ async function processWhatsAppJobs(env) {
               parameters: [
                 { type: "text", text: String(job.title || "OFFFEED update").slice(0, 1000) },
                 { type: "text", text: String(job.body || "You have a new update.").slice(0, 1000) },
-                { type: "text", text: String(job.destination_url || env.SITE_URL || "https://offfeed018.lovable.app").slice(0, 1000) },
+                { type: "text", text: destinationUrl.slice(0, 1000) },
               ],
             }],
           },
