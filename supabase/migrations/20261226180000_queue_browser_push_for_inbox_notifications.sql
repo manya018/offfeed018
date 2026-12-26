@@ -34,7 +34,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF EXISTS (
+  IF NEW.notification_type NOT IN ('sale_started','sale_reminder','sale_ending_soon') AND EXISTS (
     SELECT 1
     FROM public.customer_notification_preferences p
     JOIN public.customer_push_subscriptions s ON s.user_id = p.user_id
