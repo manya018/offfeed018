@@ -398,7 +398,20 @@ function CheckoutPage() {
               <Field label="PIN code" value={form.pinCode} onChange={(value) => setForm({ ...form, pinCode: value.replace(/\D/g, "").slice(0, 6) })} required inputMode="numeric" autoComplete="postal-code" />
               <Field label="Nearby landmark (optional)" value={form.landmark} onChange={(value) => setForm({ ...form, landmark: value })} />
               <Button type="button" variant="outline" className="w-full" onClick={saveCurrentAddress}><Plus className="size-4" /> {selectedAddressId ? "Update saved address" : "Save this address"}</Button>
-              {error && <div role="alert" className="space-y-3 border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"><p>{error}</p>{recoverySessionId && <div className="space-y-2 border-t border-destructive/20 pt-3"><p className="text-xs leading-5">If Razorpay shows this payment as <strong>Captured</strong>, enter its payment ID to securely verify and recover this same checkout. Do not pay again.</p><input aria-label="Razorpay payment ID" value={recoveryPaymentId} onChange={(event) => setRecoveryPaymentId(event.target.value)} placeholder="pay_..." className="h-10 w-full border border-input bg-background px-3 text-sm text-foreground" /><Button type="button" variant="outline" className="w-full" disabled={recoveringPayment || !recoveryPaymentId.trim()} onClick={recoverCapturedPayment}>{recoveringPayment ? "Verifying captured payment…" : "Verify & recover existing payment"}</Button></div>}</div>}
+              {error && <div role="alert" className="border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
+              <div className="space-y-3 rounded-md border border-border/70 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">Recover an existing payment</h3>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">Already paid but your order was not created? Enter the details from your Razorpay receipt. OFFFEED will verify the captured payment securely. Do not make another payment.</p>
+                </div>
+                <label className="block text-xs font-medium">Checkout session ID
+                  <input aria-label="Checkout session ID" value={recoverySessionId} onChange={(event) => setRecoverySessionId(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-1.5 h-10 w-full border border-input bg-background px-3 text-sm" />
+                </label>
+                <label className="block text-xs font-medium">Razorpay payment ID
+                  <input aria-label="Razorpay payment ID" value={recoveryPaymentId} onChange={(event) => setRecoveryPaymentId(event.target.value.trim())} placeholder="pay_..." className="mt-1.5 h-10 w-full border border-input bg-background px-3 text-sm" />
+                </label>
+                <Button type="button" variant="outline" className="w-full" disabled={recoveringPayment || !recoverySessionId.trim() || !/^pay_[A-Za-z0-9]+$/.test(recoveryPaymentId.trim())} onClick={recoverCapturedPayment}>{recoveringPayment ? "Verifying captured payment…" : "Verify & recover existing payment"}</Button>
+              </div>
               <div className="border-y border-border/70 py-4">
                 <div className="flex items-center justify-between text-sm"><span>Items subtotal</span><span>₹{total.toLocaleString("en-IN")}</span></div>
                 <div className="mt-2 flex items-center justify-between gap-3 text-sm"><span>Shipping policy</span><span className="text-right font-medium">{shippingPolicy.customerGetsFreeShipping ? "Free for customer" : "Actual courier rate"}</span></div>
