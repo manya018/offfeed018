@@ -214,3 +214,28 @@ GRANT EXECUTE ON FUNCTION public.offfeed_claim_whatsapp_jobs(text, integer) TO a
 GRANT EXECUTE ON FUNCTION public.offfeed_finish_whatsapp_job(text, uuid, text, text, text) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.offfeed_whatsapp_opt_out(text, text) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.offfeed_update_whatsapp_delivery(text, text, text, text) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.offfeed_whatsapp_can_send(
+  p_worker_secret text,
+  p_job_id uuid
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.offfeed_assert_worker_secret(p_worker_secret);
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.offfeed_whatsapp_jobs j
+    JOIN public.customer_whatsapp_preferences p ON p.user_id = j.user_id
+    WHERE j.id = p_job_id
+      AND j.status = 'processing'
+      AND p.opted_in = true
+      AND p.opted_in_at IS NOT NULL
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.offfeed_whatsapp_can_send(text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.offfeed_whatsapp_can_send(text, uuid) TO anon, authenticated, service_role;
