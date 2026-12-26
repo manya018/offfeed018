@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { clearOfffeedCart, offfeedCartEventName, readOfffeedCart, writeOfffeedCart, type OfffeedCartItem } from "@/lib/cart";
-import { createOfffeedRazorpayOrder, verifyOfffeedRazorpayPayment, type OfffeedCheckoutResult } from "@/lib/razorpay.functions";
+import { createOfffeedRazorpayOrder, recoverOfffeedRazorpayPayment, verifyOfffeedRazorpayPayment, type OfffeedCheckoutResult } from "@/lib/razorpay.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { getOfffeedShippingPolicy, OFFFEED_FREE_SHIPPING_THRESHOLD } from "@/lib/shipping-policy";
 
@@ -52,6 +52,9 @@ function CheckoutPage() {
   const [items, setItems] = useState<OfffeedCartItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [recoverySessionId, setRecoverySessionId] = useState("");
+  const [recoveryPaymentId, setRecoveryPaymentId] = useState("");
+  const [recoveringPayment, setRecoveringPayment] = useState(false);
   const [orders, setOrders] = useState<OfffeedCheckoutResult[]>([]);
   const [shippingAmountPaise, setShippingAmountPaise] = useState(0);
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
@@ -200,6 +203,29 @@ function CheckoutPage() {
     writeOfffeedCart(next);
   }
 
+  async function recoverCapturedPayment() {
+    if (!recoverySessionId || !/^pay_[A-Za-z0-9]+$/.test(recoveryPaymentId.trim())) {
+      setError("Enter the Razorpay payment ID beginning with pay_.");
+      return;
+    }
+    setRecoveringPayment(true);
+    setError("");
+    try {
+      const recoveredOrders = await recoverOfffeedRazorpayPayment({
+        data: { sessionId: recoverySessionId, paymentId: recoveryPaymentId.trim() },
+      });
+      setOrders(recoveredOrders);
+      clearOfffeedCart();
+      setItems([]);
+      setRecoverySessionId("");
+      setRecoveryPaymentId("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "We couldn't recover this captured payment. Please contact OFFFEED support.");
+    } finally {
+      setRecoveringPayment(false);
+    }
+  }
+
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -256,6 +282,7 @@ function CheckoutPage() {
             clearOfffeedCart();
             setItems([]);
           } catch (cause) {
+            setRecoverySessionId(checkout.sessionId);
             setError(cause instanceof Error ? cause.message : "Payment verification is still pending. Please retry or contact OFFFEED support.");
           } finally {
             setLoading(false);
@@ -371,7 +398,7 @@ function CheckoutPage() {
               <Field label="PIN code" value={form.pinCode} onChange={(value) => setForm({ ...form, pinCode: value.replace(/\D/g, "").slice(0, 6) })} required inputMode="numeric" autoComplete="postal-code" />
               <Field label="Nearby landmark (optional)" value={form.landmark} onChange={(value) => setForm({ ...form, landmark: value })} />
               <Button type="button" variant="outline" className="w-full" onClick={saveCurrentAddress}><Plus className="size-4" /> {selectedAddressId ? "Update saved address" : "Save this address"}</Button>
-              {error && <p role="alert" className="border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+              {error && <div role="alert" className="space-y-3 border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"><p>{error}</p>{recoverySessionId && <div className="space-y-2 border-t border-destructive/20 pt-3"><p className="text-xs leading-5">If Razorpay shows this payment as <strong>Captured</strong>, enter its payment ID to securely verify and recover this same checkout. Do not pay again.</p><input aria-label="Razorpay payment ID" value={recoveryPaymentId} onChange={(event) => setRecoveryPaymentId(event.target.value)} placeholder="pay_..." className="h-10 w-full border border-input bg-background px-3 text-sm text-foreground" /><Button type="button" variant="outline" className="w-full" disabled={recoveringPayment || !recoveryPaymentId.trim()} onClick={recoverCapturedPayment}>{recoveringPayment ? "Verifying captured payment…" : "Verify & recover existing payment"}</Button></div>}</div>}
               <div className="border-y border-border/70 py-4">
                 <div className="flex items-center justify-between text-sm"><span>Items subtotal</span><span>₹{total.toLocaleString("en-IN")}</span></div>
                 <div className="mt-2 flex items-center justify-between gap-3 text-sm"><span>Shipping policy</span><span className="text-right font-medium">{shippingPolicy.customerGetsFreeShipping ? "Free for customer" : "Actual courier rate"}</span></div>
