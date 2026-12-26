@@ -303,7 +303,7 @@ export const recoverOfffeedRazorpayPayment = createServerFn({ method: "POST" })
     const sessionHeaders = new Headers({ apikey: serviceKey });
     if (!serviceKey.startsWith("sb_")) sessionHeaders.set("Authorization", `Bearer ${serviceKey}`);
     const sessionResponse = await fetch(
-      `${sessionUrl.replace(/\\/$/, "")}/rest/v1/offfeed_payment_sessions?id=eq.${encodeURIComponent(data.sessionId)}&select=amount_paise,razorpay_order_id,status,razorpay_payment_id`,
+      `${sessionUrl.replace(/\/$/, "")}/rest/v1/offfeed_payment_sessions?id=eq.${encodeURIComponent(data.sessionId)}&select=amount_paise,razorpay_order_id,status,razorpay_payment_id`,
       { headers: sessionHeaders },
     );
     const sessionRows = await sessionResponse.json().catch(() => null) as Array<{
