@@ -70,6 +70,13 @@ USING (
 -- Brand tracking changes are performed by the authenticated server function after
 -- it verifies the approved application and order ownership. Remove direct REST updates.
 REVOKE UPDATE ON public.brand_orders FROM authenticated;
+REVOKE UPDATE (status, tracking_provider, tracking_number, tracking_url, estimated_delivery_start, estimated_delivery_end, dispatched_at, delivered_at, updated_at)
+  ON public.brand_orders FROM authenticated;
+
+-- Brands may edit product content through scoped server functions, but cannot
+-- rewrite ownership, approval state, or listing age directly through the REST API.
+REVOKE UPDATE (brand_application_id, user_id, brand_approved, created_at)
+  ON public.brand_products FROM authenticated;
 
 -- Never rely only on the denormalized brand_approved flag for public product visibility:
 -- approval may have been withdrawn since that flag was last refreshed.
