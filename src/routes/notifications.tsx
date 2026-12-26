@@ -54,6 +54,28 @@ function CustomerNotificationsPage() {
         .catch(() => setPushSubscribedOnDevice(false));
     }
     void load();
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let disposed = false;
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      if (disposed || !user) return;
+      channel = supabase.channel(`offfeed-notification-inbox-${user.id}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, (payload) => {
+          const incoming = payload.new as any;
+          setNotifications((current) => current.some((item) => item.id === incoming.id)
+            ? current
+            : [incoming, ...current].slice(0, 50));
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, (payload) => {
+          const updated = payload.new as any;
+          setNotifications((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+        })
+        .subscribe();
+    });
+    return () => {
+      disposed = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
   }, [load]);
 
   const savePreferences = async (next: typeof preferences) => {
