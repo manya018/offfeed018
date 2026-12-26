@@ -162,7 +162,7 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
 
     const { data: brand, error } = await supabase
       .from("brand_applications")
-      .select("id, public_handle, brand_name, category, brand_description, website_url, social_handle, logo_path, cover_path, audience")
+      .select("id, user_id, public_handle, brand_name, category, brand_description, website_url, social_handle, logo_path, cover_path, audience")
       .eq("public_handle", data.brandHandle)
       .eq("status", "approved")
       .maybeSingle();
@@ -202,7 +202,13 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
     const sizeGuideByCategory = new Map((sizeGuideError ? [] : brandSizeGuides ?? []).map((guide) => [guide.category, guide.size_chart]));
 
     const productPaths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, ...(row.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
-    const brandPaths = [...new Set([brand.logo_path, brand.cover_path].filter((path): path is string => Boolean(path)))];
+    // brand_applications is writable by applicants, so never trust its stored object paths
+    // when signing with the service-role client. Only sign files inside this
+    // approved brand owner's own folder in the private brand-applications bucket.
+    const brandOwnerPrefix = `${brand.user_id}/`;
+    const brandPaths = [...new Set([brand.logo_path, brand.cover_path].filter(
+      (path): path is string => Boolean(path && path.startsWith(brandOwnerPrefix) && path.length > brandOwnerPrefix.length),
+    ))];
     const [productFiles, brandFiles] = await Promise.all([
       productPaths.length ? supabase.storage.from("brand-product-images").createSignedUrls(productPaths, 3600) : Promise.resolve({ data: [], error: null }),
       brandPaths.length ? supabase.storage.from("brand-applications").createSignedUrls(brandPaths, 604800) : Promise.resolve({ data: [], error: null }),
