@@ -48,6 +48,7 @@ begin
       'sale_name', s.name,
       'sale_ends_at', s.ends_at,
       'sale_status', s.status,
+      'in_app_count', (select count(*) from public.customer_notification_preferences ip where ip.account_type = 'customer' and ip.in_app_enabled = true),
       'recipients', coalesce((
         select jsonb_agg(jsonb_build_object('user_id', p.user_id, 'email', p.email, 'sale_email_enabled', p.sale_email_enabled))
         from public.customer_notification_preferences p
