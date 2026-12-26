@@ -21,6 +21,78 @@ async function rpc(env, name, args) {
   return text ? JSON.parse(text) : null;
 }
 
+
+async function processWhatsAppJobs(env) {
+  if (env.WHATSAPP_LIVE_SEND_ENABLED !== "true") {
+    console.log("OFFFEED WhatsApp dispatcher locked: live sending is disabled.");
+    return { locked: true, claimed: 0, sent: 0, failed: 0 };
+  }
+  if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME || !env.WHATSAPP_TEMPLATE_LANGUAGE) {
+    console.log("OFFFEED WhatsApp dispatcher not configured: required Meta settings missing.");
+    return { configured: false, claimed: 0, sent: 0, failed: 0 };
+  }
+  const jobs = await rpc(env, "offfeed_claim_whatsapp_jobs", {
+    p_worker_secret: env.OFFFEED_WORKER_SECRET,
+    p_limit: 10,
+  });
+  let sent = 0;
+  let failed = 0;
+  const graphVersion = env.WHATSAPP_GRAPH_VERSION;
+  if (!graphVersion) throw new Error("WHATSAPP_GRAPH_VERSION is required.");
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    try {
+      const response = await fetch(`https://graph.facebook.com/${graphVersion}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: job.phone_number,
+          type: "template",
+          template: {
+            name: env.WHATSAPP_TEMPLATE_NAME,
+            language: { code: env.WHATSAPP_TEMPLATE_LANGUAGE },
+            components: [{
+              type: "body",
+              parameters: [
+                { type: "text", text: String(job.title || "OFFFEED update").slice(0, 1000) },
+                { type: "text", text: String(job.body || "You have a new update.").slice(0, 1000) },
+                { type: "text", text: String(job.destination_url || env.SITE_URL || "https://offfeed018.lovable.app").slice(0, 1000) },
+              ],
+            }],
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(`Meta Graph API rejected message (${response.status}): ${JSON.stringify(payload).slice(0, 600)}`);
+      const messageId = payload.messages?.[0]?.id || null;
+      await rpc(env, "offfeed_finish_whatsapp_job", {
+        p_worker_secret: env.OFFFEED_WORKER_SECRET,
+        p_job_id: job.job_id,
+        p_status: "sent",
+        p_provider_message_id: messageId,
+        p_error: null,
+      });
+      sent += 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await rpc(env, "offfeed_finish_whatsapp_job", {
+        p_worker_secret: env.OFFFEED_WORKER_SECRET,
+        p_job_id: job.job_id,
+        p_status: "failed",
+        p_provider_message_id: null,
+        p_error: message.slice(0, 900),
+      });
+      failed += 1;
+    }
+  }
+  console.log("OFFFEED WhatsApp batch", JSON.stringify({ claimed: Array.isArray(jobs) ? jobs.length : 0, sent, failed }));
+  return { claimed: Array.isArray(jobs) ? jobs.length : 0, sent, failed };
+}
+
 async function deleteExpiredSubscription(env, endpoint) {
   await rpc(env, "offfeed_remove_push_subscription", {
     p_worker_secret: env.OFFFEED_WORKER_SECRET,
@@ -154,5 +226,9 @@ export default {
         if (!response.ok) console.error("OFFFEED sale notification dispatcher failed", response.status, (await response.text()).slice(0, 500));
       }).catch((error) => console.error("OFFFEED sale dispatcher request failed", error)));
     }
+    ctx.waitUntil(processWhatsAppJobs(env).catch((error) => {
+      console.error("OFFFEED WhatsApp dispatcher failed", error);
+      throw error;
+    }));
   },
 };
