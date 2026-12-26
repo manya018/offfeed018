@@ -96,9 +96,42 @@ async function processJobs(env) {
 
 export default {
   async fetch(request, env) {
-    if (request.method === "GET" && new URL(request.url).pathname === "/health") {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, worker: "offfeed-notifications" });
     }
+
+    // Protected, non-mutating check: this validates Worker-to-Supabase
+    // connectivity and the Vault-backed worker secret without claiming jobs.
+    if (request.method === "POST" && url.pathname === "/diagnostics/push-rpc") {
+      if (!env.OFFFEED_WORKER_SECRET || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+        return json({ ok: false, stage: "configuration", error: "required_worker_configuration_missing" }, 503);
+      }
+      const authorization = request.headers.get("Authorization") || "";
+      if (authorization !== `Bearer ${env.OFFFEED_WORKER_SECRET}`) {
+        return json({ ok: false, error: "unauthorized" }, 401);
+      }
+
+      try {
+        const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/offfeed_check_worker_connection`, {
+          method: "POST",
+          headers: {
+            apikey: env.SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ p_worker_secret: env.OFFFEED_WORKER_SECRET }),
+        });
+        if (!response.ok) {
+          // Do not return Supabase's response body: it may contain internal details.
+          return json({ ok: false, stage: "supabase_rpc", status: response.status, error: "rpc_rejected" }, 502);
+        }
+        return json({ ok: true, stage: "supabase_rpc", status: response.status, secret_validated: true });
+      } catch (_error) {
+        return json({ ok: false, stage: "supabase_rpc", error: "supabase_unreachable" }, 502);
+      }
+    }
+
     return json({ error: "Not found" }, 404);
   },
 
