@@ -93,6 +93,67 @@ async function processWhatsAppJobs(env) {
   return { claimed: Array.isArray(jobs) ? jobs.length : 0, sent, failed };
 }
 
+
+async function verifyMetaSignature(request, env, rawBody) {
+  if (!env.WHATSAPP_APP_SECRET) return false;
+  const supplied = request.headers.get("X-Hub-Signature-256") || "";
+  if (!supplied.startsWith("sha256=")) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(env.WHATSAPP_APP_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, rawBody));
+  const expected = "sha256=" + Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (expected.length !== supplied.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return mismatch === 0;
+}
+
+async function handleWhatsAppWebhook(request, env) {
+  const url = new URL(request.url);
+  if (request.method === "GET") {
+    const mode = url.searchParams.get("hub.mode");
+    const token = url.searchParams.get("hub.verify_token");
+    const challenge = url.searchParams.get("hub.challenge");
+    if (mode === "subscribe" && token && env.WHATSAPP_WEBHOOK_VERIFY_TOKEN && token === env.WHATSAPP_WEBHOOK_VERIFY_TOKEN && challenge) {
+      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+    }
+    return json({ error: "Webhook verification failed" }, 403);
+  }
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const rawBody = await request.arrayBuffer();
+  if (!(await verifyMetaSignature(request, env, rawBody))) return json({ error: "Invalid signature" }, 401);
+  let payload;
+  try { payload = JSON.parse(new TextDecoder().decode(rawBody)); }
+  catch { return json({ error: "Invalid JSON" }, 400); }
+
+  for (const entry of payload.entry || []) {
+    for (const change of entry.changes || []) {
+      const value = change.value || {};
+      for (const status of value.statuses || []) {
+        if (!status.id || !["sent", "delivered", "read", "failed"].includes(status.status)) continue;
+        await rpc(env, "offfeed_update_whatsapp_delivery", {
+          p_worker_secret: env.OFFFEED_WORKER_SECRET,
+          p_provider_message_id: status.id,
+          p_provider_status: status.status,
+          p_error: status.errors?.[0]?.message || null,
+        });
+      }
+      for (const message of value.messages || []) {
+        const text = String(message.text?.body || "").trim().toLowerCase();
+        if (["stop", "stopall", "unsubscribe", "cancel", "end", "quit"].includes(text) && message.from) {
+          await rpc(env, "offfeed_whatsapp_opt_out", {
+            p_worker_secret: env.OFFFEED_WORKER_SECRET,
+            p_phone_e164: "+" + String(message.from).replace(/[^0-9]/g, ""),
+          });
+        }
+      }
+    }
+  }
+  return json({ ok: true });
+}
+
 async function deleteExpiredSubscription(env, endpoint) {
   await rpc(env, "offfeed_remove_push_subscription", {
     p_worker_secret: env.OFFFEED_WORKER_SECRET,
@@ -171,6 +232,15 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, worker: "offfeed-notifications" });
+    }
+
+    if (url.pathname === "/webhooks/whatsapp") {
+      if (!env.OFFFEED_WORKER_SECRET) return json({ error: "Webhook unavailable" }, 503);
+      try { return await handleWhatsAppWebhook(request, env); }
+      catch (error) {
+        console.error("OFFFEED WhatsApp webhook failed", error);
+        return json({ error: "Webhook processing failed" }, 500);
+      }
     }
 
     // Protected, non-mutating check: this validates Worker-to-Supabase
