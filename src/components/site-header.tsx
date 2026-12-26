@@ -70,7 +70,7 @@ export function SiteHeader() {
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let disposed = false;
     let refreshTimer: number | undefined;
-    let soundEnabled = window.localStorage.getItem("offfeed-notification-sound-enabled") === "true";
+    let soundEnabled = window.localStorage.getItem("offfeed-notification-sound-enabled") !== "false";
     const onSoundChange = (event: Event) => {
       soundEnabled = (event as CustomEvent<boolean>).detail;
     };
