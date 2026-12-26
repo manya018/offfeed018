@@ -1,0 +1,34 @@
+name: Deploy OFFFEED notification worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "cloudflare/offfeed-notifications/**"
+      - ".github/workflows/deploy-offfeed-notifications.yml"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install worker dependencies
+        working-directory: cloudflare/offfeed-notifications
+        run: npm install
+
+      - name: Deploy OFFFEED notification worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare/offfeed-notifications
+          command: deploy
