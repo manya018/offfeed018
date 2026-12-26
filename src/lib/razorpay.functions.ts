@@ -273,3 +273,79 @@ async function notifyBrands(orderIds: string[]) {
     console.error("[razorpay] Paid order was saved, but brand notifications could not be loaded", error);
   }
 }
+
+
+const recoverySchema = z.object({
+  sessionId: z.string().uuid(),
+  paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/).max(80),
+});
+
+/**
+ * Recovery path for a payment captured by Razorpay when the browser lost the
+ * checkout callback. The server independently fetches the payment from
+ * Razorpay and checks its order, INR currency, captured state and exact amount
+ * against the original OFFFEED session before allowing finalization.
+ */
+export const recoverOfffeedRazorpayPayment = createServerFn({ method: "POST" })
+  .inputValidator((input) => recoverySchema.parse(input))
+  .handler(async ({ data }) => {
+    const payment = await razorpayRequest<{
+      id: string; order_id: string; amount: number; currency: string; status: string;
+    }>(`payments/${encodeURIComponent(data.paymentId)}`, "GET");
+
+    if (payment.id !== data.paymentId || !payment.order_id || payment.currency !== "INR" || payment.status !== "captured") {
+      throw new Error("Razorpay does not show a captured INR payment for this payment ID. No order was created.");
+    }
+
+    const sessionUrl = process.env["SUPABASE_URL"];
+    const serviceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    if (!sessionUrl || !serviceKey) throw new Error("Checkout is temporarily unavailable. Please try again later.");
+    const sessionHeaders = new Headers({ apikey: serviceKey });
+    if (!serviceKey.startsWith("sb_")) sessionHeaders.set("Authorization", `Bearer ${serviceKey}`);
+    const sessionResponse = await fetch(
+      `${sessionUrl.replace(/\\/$/, "")}/rest/v1/offfeed_payment_sessions?id=eq.${encodeURIComponent(data.sessionId)}&select=amount_paise,razorpay_order_id,status,razorpay_payment_id`,
+      { headers: sessionHeaders },
+    );
+    const sessionRows = await sessionResponse.json().catch(() => null) as Array<{
+      amount_paise: number; razorpay_order_id: string | null; status: string; razorpay_payment_id: string | null;
+    }> | null;
+    const session = sessionRows?.[0];
+    if (!sessionResponse.ok || !session || session.razorpay_order_id !== payment.order_id ||
+        Number(session.amount_paise) !== payment.amount) {
+      throw new Error("This captured payment does not exactly match the original OFFFEED checkout. No order was created.");
+    }
+    if (session.status === "paid" && session.razorpay_payment_id !== data.paymentId) {
+      throw new Error("A different payment is already recorded for this checkout. Please contact OFFFEED support.");
+    }
+    if (session.status !== "created" && session.status !== "paid") {
+      throw new Error("This checkout cannot be recovered. Please contact OFFFEED support.");
+    }
+
+    // Only after independent Razorpay verification, reopen the expired session
+    // briefly. The existing completion RPC remains service-role-only and
+    // idempotent, and still binds the exact session, order and payment IDs.
+    if (session.status === "created") {
+      await callAdminRpc<null>("authorize_offfeed_razorpay_recovery", {
+        p_session_id: data.sessionId,
+        p_razorpay_order_id: payment.order_id,
+        p_razorpay_payment_id: data.paymentId,
+      });
+    }
+
+    const finalized = await callAdminRpc<FinalizedOrderRow[]>("complete_offfeed_razorpay_session", {
+      p_session_id: data.sessionId,
+      p_razorpay_order_id: payment.order_id,
+      p_razorpay_payment_id: data.paymentId,
+    });
+    if (!Array.isArray(finalized) || finalized.length === 0) {
+      throw new Error("Razorpay confirms this payment, but OFFFEED could not finalize the order. Contact support with your payment ID.");
+    }
+    await notifyBrands(finalized.filter((order) => order.newly_created).map((order) => order.order_id));
+    try {
+      const { bookShadowfaxForPaidSession } = await import("@/lib/shadowfax.server");
+      await bookShadowfaxForPaidSession(data.sessionId);
+    } catch (error) {
+      console.error("[razorpay] Recovered paid order saved; shipment booking needs retry", error);
+    }
+    return finalized.map(({ newly_created: _newlyCreated, ...order }) => order);
+  });
