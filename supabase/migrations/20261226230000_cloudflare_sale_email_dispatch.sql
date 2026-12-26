@@ -61,8 +61,7 @@ begin
   into v_jobs
   from claimed c
   join public.brand_sales s on s.id = c.sale_id
-  where s.status <> 'cancelled'
-    and s.ends_at > now();
+  ;
 
   -- In-app sale alerts are written separately from email preference.
   -- This preserves the existing in-app channel for customers who have it enabled.
