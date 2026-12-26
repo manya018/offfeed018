@@ -25,7 +25,7 @@ function CustomerNotificationsPage() {
   const [preferences, setPreferences] = useState({ in_app_enabled: true, sale_email_enabled: false, push_enabled: false });
   const [pushSupported, setPushSupported] = useState(false);
   const [pushSubscribedOnDevice, setPushSubscribedOnDevice] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const pushPublicKey = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env.VITE_VAPID_PUBLIC_KEY;
   const pushConfigured = Boolean(pushPublicKey);
 
@@ -46,7 +46,7 @@ function CustomerNotificationsPage() {
   useEffect(() => {
     const supported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     setPushSupported(supported);
-    setSoundEnabled(window.localStorage.getItem("offfeed-notification-sound-enabled") === "true");
+    setSoundEnabled(window.localStorage.getItem("offfeed-notification-sound-enabled") !== "false");
     if (supported) {
       void navigator.serviceWorker.getRegistration()
         .then((registration) => registration?.pushManager.getSubscription())
