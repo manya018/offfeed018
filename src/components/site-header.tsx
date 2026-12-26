@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Menu, Search, UserRound, ShoppingBag, Heart, Bell } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useStyleSpace } from "@/lib/style-space";
 import { offfeedCartEventName, readOfffeedCart } from "@/lib/cart";
@@ -87,9 +88,27 @@ export function SiteHeader() {
       if (disposed || !user) return;
       if (channel) { void supabase.removeChannel(channel); channel = null; }
       channel = supabase.channel(`offfeed-notifications-${user.id}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, () => {
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, (payload) => {
           void refreshNotifications();
+          const incoming = payload.new as { title?: string; body?: string; data?: { url?: string } };
+          const title = incoming.title || "OFFFEED update";
+          const body = incoming.body || "You have a new notification.";
+          toast(title, { description: body, duration: 6500 });
           if (soundEnabled) playNotificationChime();
+          // If the tab is open but in the background, use the browser's notification
+          // surface when permission has already been granted. Never prompt unexpectedly.
+          if (document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
+            const target = typeof incoming.data?.url === "string" && incoming.data.url.startsWith("/") ? incoming.data.url : "/notifications";
+            void navigator.serviceWorker?.getRegistration().then((registration) => {
+              if (registration) return registration.showNotification(title, {
+                body,
+                icon: "/favicon.ico",
+                badge: "/favicon.ico",
+                tag: `offfeed-foreground-${Date.now()}`,
+                data: { url: target },
+              });
+            }).catch(() => undefined);
+          }
         })
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "customer_notifications", filter: `user_id=eq.${user.id}` }, () => {
           void refreshNotifications();
