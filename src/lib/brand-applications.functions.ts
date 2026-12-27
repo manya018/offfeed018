@@ -38,34 +38,24 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
     if (ownedPaths.some((path) => !path?.startsWith(`${context.userId}/`))) {
       throw new Error("One or more uploaded files could not be verified. Please upload them again.");
     }
-    // The applicant is authenticated by requireSupabaseAuth above. Use the
-    // server-only admin client for this controlled insert so server-owned
-    // agreement fields (commission_rate / commission_agreed_at) are not
-    // blocked by authenticated-role column grants. The owner ID is always
-    // taken from the verified token, never from client input.
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: application, error } = await supabaseAdmin
-      .from("brand_applications")
-      .insert({
-        user_id: context.userId,
-        contact_name: data.contactName,
-        email: data.email,
-        brand_name: data.brandName,
-        category: data.category,
-        audience: data.audience,
-        audience_categories: data.audienceCategories,
-        brand_description: data.description,
-        website_url: data.website,
-        social_handle: data.socialHandle || null,
-        logo_path: data.logoPath,
-        cover_path: data.coverPath,
-        proof_path: data.proofPath || null,
-        commission_rate: 0.18,
-        commission_agreed_at: new Date().toISOString(),
-        status: "under_review",
-      })
-      .select("id, brand_name, status, created_at")
-      .single();
+    const { data: application, error } = await context.supabase
+      .rpc("submit_brand_application", {
+        p_application: {
+          contactName: data.contactName,
+          email: data.email,
+          brandName: data.brandName,
+          category: data.category,
+          audience: data.audience,
+          audienceCategories: data.audienceCategories,
+          description: data.description,
+          website: data.website,
+          socialHandle: data.socialHandle || null,
+          logoPath: data.logoPath,
+          coverPath: data.coverPath,
+          proofPath: data.proofPath || null,
+          commissionAgreed: data.commissionAgreed,
+        },
+      });
     if (error) {
       console.error("[brand-applications] Application insert failed", {
         code: error.code,
