@@ -167,7 +167,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
     if (error || !application) throw new Error("No brand application is connected to this account.");
 
     let { data: products, error: productError } = application.status === "approved"
-      ? await context.supabase.from("brand_products").select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, source, status, created_at").eq("user_id", context.userId).order("created_at", { ascending: false })
+      ? await context.supabase.from("brand_products").select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_model_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, source, status, created_at").eq("user_id", context.userId).order("created_at", { ascending: false })
       : { data: [], error: null };
     let productRows: Array<any> = products ?? [];
 
@@ -178,7 +178,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
         .select("id, product_name, description, category, price, product_url, image_path, image_paths, sizes, size_chart, colors, tags, audience, source, status, created_at")
         .eq("user_id", context.userId).order("created_at", { ascending: false });
       if (!fallback.error) {
-        productRows = (fallback.data ?? []).map((product) => ({ ...product, ar_image_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true }));
+        productRows = (fallback.data ?? []).map((product) => ({ ...product, ar_image_path: null, ar_model_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true }));
         productError = null;
       } else {
         productError = fallback.error;
@@ -190,7 +190,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
       : { data: [], error: null };
     if (sizeGuideError) throw new Error("Your saved size guides could not be loaded.");
     const sizeGuideByCategory = new Map((sizeGuides ?? []).map((guide) => [guide.category, guide.size_chart]));
-    const paths = [...new Set(productRows.flatMap((product) => [product.image_path, product.ar_image_path, ...(product.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
+    const paths = [...new Set(productRows.flatMap((product) => [product.image_path, product.ar_image_path, product.ar_model_path, ...(product.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
     const { data: signedFiles, error: signedError } = paths.length
       ? await context.supabase.storage.from("brand-product-images").createSignedUrls(paths, 3600)
       : { data: [], error: null };
@@ -215,7 +215,7 @@ export const getBrandWorkspace = createServerFn({ method: "GET" })
       shippingProfile: safeShippingProfile,
       orders: safeOrderRows,
       sizeGuides: sizeGuides ?? [],
-      products: productRows.map((product) => ({ ...product, arImageUrl: imageUrls.get(product.ar_image_path ?? "") ?? null, size_chart_override: product.size_chart, size_chart: product.size_chart ?? sizeGuideByCategory.get(product.category) ?? null, imageUrl: product.image_path?.startsWith("https://") ? product.image_path : imageUrls.get(product.image_path ?? "") ?? null, imageUrls: (product.image_paths?.length ? product.image_paths : product.image_path ? [product.image_path] : []).map((path: string) => path.startsWith("https://") ? path : imageUrls.get(path)).filter((url: string | null | undefined): url is string => Boolean(url)) })),
+      products: productRows.map((product) => ({ ...product, arImageUrl: imageUrls.get(product.ar_image_path ?? "") ?? null, arModelUrl: imageUrls.get(product.ar_model_path ?? "") ?? null, size_chart_override: product.size_chart, size_chart: product.size_chart ?? sizeGuideByCategory.get(product.category) ?? null, imageUrl: product.image_path?.startsWith("https://") ? product.image_path : imageUrls.get(product.image_path ?? "") ?? null, imageUrls: (product.image_paths?.length ? product.image_paths : product.image_path ? [product.image_path] : []).map((path: string) => path.startsWith("https://") ? path : imageUrls.get(path)).filter((url: string | null | undefined): url is string => Boolean(url)) })),
     };
   });
 
@@ -618,4 +618,29 @@ export const removeBrandProductArImage = createServerFn({ method: "POST" })
       if (removeError) console.warn("The AR cutout was unlinked but its stored file could not be removed:", removeError);
     }
     return { productId: product.id };
+  });
+
+
+export const updateBrandProductArModel = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    productId: z.string().uuid(),
+    arModelPath: z.string().min(1).max(2048).nullable(),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    await getApprovedApplication(context);
+    if (data.arModelPath && (
+      !data.arModelPath.startsWith(`${context.userId}/`) ||
+      !/\.(glb|usdz)$/i.test(data.arModelPath)
+    )) {
+      throw new Error("Upload a GLB or USDZ model from your own brand account.");
+    }
+    const { data: product, error } = await (context.supabase.from("brand_products") as any)
+      .update({ ar_model_path: data.arModelPath })
+      .eq("id", data.productId)
+      .eq("user_id", context.userId)
+      .select("id, ar_model_path")
+      .maybeSingle();
+    if (error || !product) throw new Error("This product's 3D AR model couldn't be saved.");
+    return product;
   });
