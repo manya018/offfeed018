@@ -1222,6 +1222,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      submit_brand_application: {
+        Args: { p_application: Json }
+        Returns: {
+          id: string
+          brand_name: string
+          status: string
+          created_at: string
+        }[]
+      }
       apply_offfeed_shipping_quote: {
         Args: {
           p_session_id: string
