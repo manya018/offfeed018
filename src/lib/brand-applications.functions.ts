@@ -38,7 +38,13 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
     if (ownedPaths.some((path) => !path?.startsWith(`${context.userId}/`))) {
       throw new Error("One or more uploaded files could not be verified. Please upload them again.");
     }
-    const { data: application, error } = await context.supabase
+    // The applicant is authenticated by requireSupabaseAuth above. Use the
+    // server-only admin client for this controlled insert so server-owned
+    // agreement fields (commission_rate / commission_agreed_at) are not
+    // blocked by authenticated-role column grants. The owner ID is always
+    // taken from the verified token, never from client input.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: application, error } = await supabaseAdmin
       .from("brand_applications")
       .insert({
         user_id: context.userId,
@@ -61,6 +67,13 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
       .select("id, brand_name, status, created_at")
       .single();
     if (error) {
+      console.error("[brand-applications] Application insert failed", {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+        userId: context.userId,
+      });
       if (error.code === "23505") throw new Error("An application has already been submitted for this account.");
       throw new Error("Your application couldn't be submitted. Please try again.");
     }
