@@ -64,9 +64,23 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
         details: error.details,
         hint: error.hint,
         userId: context.userId,
+        audience: data.audience,
       });
       if (error.code === "23505") throw new Error("An application has already been submitted for this account.");
-      throw new Error("Your application couldn't be submitted. Please try again.");
+      // Keep the real Postgres/PostgREST diagnostic visible during onboarding
+      // so a schema, permission, storage, or constraint failure is actionable.
+      const diagnostic = [error.code, error.message].filter(Boolean).join(": ");
+      throw new Error(diagnostic
+        ? `Application submission failed — ${diagnostic}`
+        : "Application submission failed. Please try again.");
+    }
+    if (!applicationRow?.id) {
+      console.error("[brand-applications] RPC returned no application row", {
+        userId: context.userId,
+        audience: data.audience,
+        returnedType: Array.isArray(application) ? "array" : typeof application,
+      });
+      throw new Error("Application submission returned no confirmation. Please contact OFFFEED support before retrying.");
     }
     try {
       const { sendBrandApplicationEmail } = await import("./brand-notification.server");
@@ -87,5 +101,5 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
     } catch (notifyError) {
       console.error("[brand-applications] Notification email failed", notifyError);
     }
-    return application;
+    return applicationRow;
   });
