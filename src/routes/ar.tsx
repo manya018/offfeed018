@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Camera, CameraOff, Glasses, Gem, House, Shirt, Sparkles, X } from "lucide-react";
 import { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
-import { useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { removeBackgroundLocally } from "@/lib/local-ar-cutout";
 
@@ -11,6 +11,7 @@ export const Route = createFileRoute("/ar")({
     productCategory: typeof search["productCategory"] === "string" ? search["productCategory"].slice(0, 80) : undefined,
     imageUrl: typeof search["imageUrl"] === "string" && search["imageUrl"].startsWith("https://") ? search["imageUrl"] : undefined,
     arImageUrl: typeof search["arImageUrl"] === "string" && search["arImageUrl"].startsWith("https://") ? search["arImageUrl"] : undefined,
+    modelUrl: typeof search["modelUrl"] === "string" && search["modelUrl"].startsWith("https://") ? search["modelUrl"] : undefined,
     arWidthMm: parsePositiveDimension(search["arWidthMm"]),
     arHeightMm: parsePositiveDimension(search["arHeightMm"]),
   }),
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/ar")({
 const experiences = [
   { id: "jewellery", title: "Jewellery", description: "Try jewellery with live face, hand, and body tracking.", icon: Gem, status: "Live preview" },
   { id: "accessories", title: "Accessories", description: "Try sunglasses, watches and handbags with live camera tracking.", icon: Glasses, status: "Live preview" },
-  { id: "living", title: "Home & Living", description: "See how decor and furniture could look in your own space.", icon: House, status: "Coming next" },
+  { id: "living", title: "Home & Living", description: "Preview 3D decor and furniture models in your own space.", icon: House, status: "Live preview" },
   { id: "clothing", title: "Clothing", description: "Explore AI-powered outfit previews using a photo you choose.", icon: Shirt, status: "Coming next" },
 ] as const;
 
@@ -258,10 +259,10 @@ function parsePositiveDimension(value: unknown): number | undefined {
 }
 
 function ARStudio() {
-  const { productName, productCategory, imageUrl, arImageUrl, arWidthMm, arHeightMm } = Route.useSearch();
+  const { productName, productCategory, imageUrl, arImageUrl, modelUrl, arWidthMm, arHeightMm } = Route.useSearch();
   const jewelleryKind = getJewelleryKind(productCategory ?? "", productName ?? "");
   const accessoryProduct = ["sunglasses", "watch", "handbag"].includes(jewelleryKind);
-  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(accessoryProduct ? "accessories" : "jewellery");
+  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl ? "living" : accessoryProduct ? "accessories" : "jewellery");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
@@ -631,6 +632,54 @@ function ARStudio() {
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
+
+  useEffect(() => {
+    if (!modelUrl || document.getElementById("offfeed-model-viewer-script")) return;
+    const script = document.createElement("script");
+    script.id = "offfeed-model-viewer-script";
+    script.type = "module";
+    script.src = "https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js";
+    document.head.appendChild(script);
+  }, [modelUrl]);
+
+  if (active === "living") {
+    const isUsdz = Boolean(modelUrl?.toLowerCase().split("?")[0]?.endsWith(".usdz"));
+    return (
+      <main className="min-h-[calc(100svh-5rem)]">
+        <section className="mx-auto max-w-6xl px-5 py-10 sm:py-14 lg:px-10">
+          <div className="mx-auto max-w-3xl text-center">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary"><House className="h-4 w-4"/> OFFFEED LIVING AR</div>
+            <h1 className="font-display text-5xl font-medium leading-[0.98] sm:text-7xl">Make room for <em className="text-primary">something lovely.</em></h1>
+            <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">Explore this 3D product, rotate it, and place it in your space on a compatible phone.</p>
+          </div>
+          <div className="mx-auto mt-10 max-w-4xl overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-soft">
+            {productName && <div className="border-b border-border p-5"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Selected for your space</p><h2 className="mt-1 font-display text-2xl">{productName}</h2></div>}
+            <div className="grid min-h-[420px] place-items-center bg-[#f2eee8] p-3 sm:p-6">
+              {modelUrl && !isUsdz
+                ? createElement("model-viewer" as any, {
+                    src: modelUrl,
+                    "camera-controls": true,
+                    "auto-rotate": true,
+                    ar: true,
+                    "ar-modes": "webxr scene-viewer quick-look",
+                    "ar-placement": "floor",
+                    "shadow-intensity": "1",
+                    "environment-image": "neutral",
+                    "exposure": "1",
+                    "interaction-prompt": "auto",
+                    style: { width: "100%", height: "min(68vh, 620px)", backgroundColor: "transparent" },
+                    children: undefined,
+                  })
+                : modelUrl && isUsdz
+                  ? <div className="max-w-md text-center"><House className="mx-auto size-12 text-primary"/><h3 className="mt-4 font-display text-2xl">Open this model in your space</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">This USDZ file is ready for Apple Quick Look on a compatible iPhone or iPad. For an interactive 3D preview across more devices, the brand should also upload a GLB model.</p><a href={modelUrl} rel="ar" className="mt-5 inline-flex rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">View in your space</a></div>
+                  : <div className="max-w-md text-center"><House className="mx-auto size-12 text-muted-foreground"/><h3 className="mt-4 font-display text-2xl">3D model unavailable</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">This product does not have a room-preview model yet. You can still browse its photos and shop as usual.</p></div>}
+            </div>
+            <div className="border-t border-border p-5"><p className="text-xs leading-5 text-muted-foreground">Room placement requires a supported mobile browser and AR-capable device. GLB is recommended for cross-device 3D viewing; USDZ supports Apple Quick Look. The preview is an estimate—check the product dimensions before buying.</p><Button variant="outline" className="mt-4" onClick={() => window.history.back()}>Back to OFFFEED</Button></div>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   const statusText: Record<TrackingState, string> = {
     idle: "Camera off",
