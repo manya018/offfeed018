@@ -709,7 +709,7 @@ function ARStudio() {
             {experiences.map((experience) => {
               const Icon = experience.icon;
               const selected = active === experience.id;
-              const available = experience.id === "jewellery" || experience.id === "accessories";
+              const available = experience.id === "jewellery" || experience.id === "accessories" || (experience.id === "living" && Boolean(modelUrl));
               return (
                 <button
                   key={experience.id}
