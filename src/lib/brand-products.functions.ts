@@ -410,11 +410,28 @@ export const createBrandProduct = createServerFn({ method: "POST" })
       status: "draft",
     }).select("id, product_name, status").single();
     if (error || !product) {
-      if (error?.code === "42703" || /ar_image_path.*(does not exist|schema cache)|column.*ar_image_path/i.test(error?.message ?? "")) {
-        throw new Error("The AR image database setup is missing. Sync and apply the latest OFFFEED database migration, then retry.");
+      console.error("[brand-products] Could not create product draft:", {
+        code: error?.code,
+        message: error?.message,
+        details: error?.details,
+        hint: error?.hint,
+        userId: context.userId,
+        audience: data.audience,
+        category: data.category,
+      });
+      if (error?.code === "23514" && /audience/i.test(error.message ?? "")) {
+        throw new Error("Your product audience isn't enabled in the OFFFEED database yet. Apply the latest brand product audience migration, then retry.");
       }
-      console.error("[brand-ar-image] Could not save product AR image:", error?.code, error?.message);
-      throw new Error("This product's AR image couldn't be saved. Please retry.");
+      if (error?.code === "42501") {
+        throw new Error("OFFFEED couldn't verify ownership of the uploaded product photo. Please re-upload the photo and retry.");
+      }
+      if (error?.code === "42703" || /ar_image_path.*(does not exist|schema cache)|column.*ar_image_path/i.test(error?.message ?? "")) {
+        throw new Error("The product AR database setup is missing. Apply the latest OFFFEED product AR migration, then retry.");
+      }
+      const diagnostic = [error?.code, error?.message].filter(Boolean).join(": ");
+      throw new Error(diagnostic
+        ? `Product draft could not be saved — ${diagnostic}`
+        : "Product draft could not be saved. Please retry.");
     }
     return product;
   });
