@@ -1,0 +1,62 @@
+name: Guard OFFFEED brand audience schema parity
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-brand-audience-schema.yml"
+      - "supabase/migrations/**"
+      - "src/lib/brand-applications.functions.ts"
+      - "src/routes/for-brands.apply.tsx"
+      - "docs/brand-application-database.md"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-brand-audience-schema.yml"
+      - "supabase/migrations/**"
+      - "src/lib/brand-applications.functions.ts"
+      - "src/routes/for-brands.apply.tsx"
+      - "docs/brand-application-database.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-brand-audience-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify brand audience contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          migration="supabase/migrations/20261228030000_fix_brand_application_audience_constraint.sql"
+          server="src/lib/brand-applications.functions.ts"
+          form="src/routes/for-brands.apply.tsx"
+          docs="docs/brand-application-database.md"
+
+          for file in "$migration" "$server" "$form" "$docs"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Required brand audience contract file is missing or empty: $file"
+              exit 1
+            fi
+          done
+
+          # Database constraint must allow exactly the three supported audience keys
+          # and must continue rejecting an empty audience array.
+          grep -Eq "cardinality\(audience\) *[>] *0" "$migration"
+          grep -Eq "ARRAY\['her', *'him', *'home'\]::text\[\]" "$migration"
+
+          # Server input validator and client form must remain in sync with SQL.
+          grep -Fq 'z.enum(["her", "him", "home"])' "$server"
+          grep -Fq 'z.enum(["her", "him", "home"])' "$form"
+
+          # Ensure migration is forward-only and explicitly replaces the named constraint.
+          grep -Fq 'DROP CONSTRAINT IF EXISTS brand_applications_audience_check' "$migration"
+          grep -Fq 'ADD CONSTRAINT brand_applications_audience_check' "$migration"
+
+          echo "Brand audience parity verified: her, him, home."
+          echo "This validates repository source only; it does not prove Lovable Cloud has applied the migration."
