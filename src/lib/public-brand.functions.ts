@@ -186,12 +186,12 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
       .eq("brand_approved", true)
       .order("created_at", { ascending: false })
       .limit(120);
-    if (productsError && /in_stock|schema cache/i.test(productsError.message ?? "")) {
+    if (productsError && /ar_model_path|in_stock|schema cache/i.test(productsError.message ?? "")) {
       const fallback = await supabase.from("brand_products")
         .select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, sizes, size_chart, colors, tags, audience, created_at")
         .eq("brand_application_id", brand.id).eq("status", "published").eq("brand_approved", true)
         .order("created_at", { ascending: false }).limit(120);
-      rows = fallback.data as typeof rows;
+      rows = (fallback.data ?? []).map((row) => ({ ...row, ar_model_path: null })) as typeof rows;
       productsError = fallback.error;
     }
     if (productsError) throw new Error("This brand’s products could not be loaded.");
