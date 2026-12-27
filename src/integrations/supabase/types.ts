@@ -206,6 +206,7 @@ export type Database = {
         Row: {
           ar_height_mm: number | null
           ar_image_path: string | null
+          ar_model_path: string | null
           ar_width_mm: number | null
           audience: string[]
           brand_application_id: string
@@ -234,6 +235,7 @@ export type Database = {
         Insert: {
           ar_height_mm?: number | null
           ar_image_path?: string | null
+          ar_model_path?: string | null
           ar_width_mm?: number | null
           audience: string[]
           brand_application_id: string

@@ -51,6 +51,7 @@ type ProductWithBrand = {
   imageUrl: string | null;
   imageUrls: string[];
   arImageUrl: string | null;
+  arModelUrl: string | null;
   arWidthMm: number | null;
   arHeightMm: number | null;
   inStock?: boolean;
@@ -179,18 +180,18 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
 
     let { data: rows, error: productsError } = await supabase
       .from("brand_products")
-      .select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, created_at")
+      .select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_model_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, created_at")
       .eq("brand_application_id", brand.id)
       .eq("status", "published")
       .eq("brand_approved", true)
       .order("created_at", { ascending: false })
       .limit(120);
-    if (productsError && /in_stock|schema cache/i.test(productsError.message ?? "")) {
+    if (productsError && /ar_model_path|in_stock|schema cache/i.test(productsError.message ?? "")) {
       const fallback = await supabase.from("brand_products")
         .select("id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, sizes, size_chart, colors, tags, audience, created_at")
         .eq("brand_application_id", brand.id).eq("status", "published").eq("brand_approved", true)
         .order("created_at", { ascending: false }).limit(120);
-      rows = fallback.data as typeof rows;
+      rows = (fallback.data ?? []).map((row) => ({ ...row, ar_model_path: null })) as typeof rows;
       productsError = fallback.error;
     }
     if (productsError) throw new Error("This brand’s products could not be loaded.");
@@ -201,7 +202,7 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
     if (sizeGuideError) console.warn("[OFFFEED storefront] Optional size guides unavailable:", sizeGuideError.message);
     const sizeGuideByCategory = new Map((sizeGuideError ? [] : brandSizeGuides ?? []).map((guide) => [guide.category, guide.size_chart]));
 
-    const productPaths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, ...(row.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
+    const productPaths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, row.ar_model_path, ...(row.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
     // brand_applications is writable by applicants, so never trust its stored object paths
     // when signing with the service-role client. Only sign files inside this
     // approved brand owner's own folder in the private brand-applications bucket.
@@ -247,6 +248,7 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
         imageUrl: getImageUrl(row.image_path, productSigned),
         imageUrls: (row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : []).map((path) => getImageUrl(path, productSigned)).filter((url): url is string => Boolean(url)),
         arImageUrl: getImageUrl(row.ar_image_path, productSigned),
+        arModelUrl: getImageUrl((row as any).ar_model_path ?? null, productSigned),
         arWidthMm: row.ar_width_mm,
         arHeightMm: row.ar_height_mm,
         inStock: row.in_stock !== false,
@@ -279,13 +281,13 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
       .limit(60);
     // The AR fields are optional. Keep published catalogue items visible while
     // the connected Lovable database is still applying the AR migrations.
-    if (error && /ar_image_path|ar_width_mm|ar_height_mm|in_stock|schema cache/i.test(error.message ?? "")) {
+    if (error && /ar_image_path|ar_model_path|ar_width_mm|ar_height_mm|in_stock|schema cache/i.test(error.message ?? "")) {
       const fallback = await supabase.from("brand_products")
         .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, image_paths, sizes, colors, tags, audience, created_at, size_chart")
         .eq("status", "published").eq("brand_approved", true).contains("audience", [data.audience])
         .order("created_at", { ascending: false }).limit(60);
       if (!fallback.error) {
-        rows = (fallback.data ?? []).map((row) => ({ ...row, ar_image_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true })) as typeof rows;
+        rows = (fallback.data ?? []).map((row) => ({ ...row, ar_image_path: null, ar_model_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true })) as typeof rows;
         error = null;
       } else {
         error = fallback.error;
@@ -340,6 +342,7 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
         imageUrl: getImageUrl(row.image_path, signedUrls),
         imageUrls: (row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : []).map((path) => getImageUrl(path, signedUrls)).filter((url): url is string => Boolean(url)),
         arImageUrl: getImageUrl(row.ar_image_path, signedUrls),
+        arModelUrl: getImageUrl((row as any).ar_model_path ?? null, signedUrls),
         arWidthMm: row.ar_width_mm,
         arHeightMm: row.ar_height_mm,
         inStock: row.in_stock !== false,
