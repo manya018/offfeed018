@@ -56,6 +56,7 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
           commissionAgreed: data.commissionAgreed,
         },
       });
+    const applicationRow = Array.isArray(application) ? application[0] : application;
     if (error) {
       console.error("[brand-applications] Application insert failed", {
         code: error.code,
@@ -70,7 +71,7 @@ export const submitBrandApplication = createServerFn({ method: "POST" })
     try {
       const { sendBrandApplicationEmail } = await import("./brand-notification.server");
       await sendBrandApplicationEmail({
-        applicationId: application.id,
+        applicationId: applicationRow.id,
         brandName: data.brandName,
         contactName: data.contactName,
         email: data.email,
