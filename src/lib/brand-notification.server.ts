@@ -1,52 +1,26 @@
-const GATEWAY_URL = "https://connector-gateway.lovable.dev/google_mail/gmail/v1";
 const NOTIFY_ADDRESS = "offfeeed@gmail.com";
+const FROM_ADDRESS = "OFFFEED <notifications@offfeed.co.in>";
+const RESEND_API_URL = "https://api.resend.com/emails";
 
-const base64 = (value: string) =>
-  btoa(Array.from(new TextEncoder().encode(value), (byte) => String.fromCharCode(byte)).join(""));
-const header = (value: string) => (/^[\x00-\x7F]*$/.test(value) ? value : `=?UTF-8?B?${base64(value)}?=`);
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const EXPECTED_SENDER = "offfeeed@gmail.com";
-
-async function assertExpectedSender(lovableKey: string, connectionKey: string): Promise<void> {
-  const response = await fetch(`${GATEWAY_URL}/users/me/profile`, {
-    headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connectionKey },
-  });
-  if (!response.ok) throw new Error(`Gmail sender verification failed [${response.status}].`);
-  const profile = await response.json() as { emailAddress?: string };
-  if ((profile.emailAddress ?? "").trim().toLowerCase() !== EXPECTED_SENDER) {
-    throw new Error("The connected Gmail account does not match OFFFEED approved sender address. No email was sent.");
-  }
-}
 
 async function sendVerifiedEmail(to: string, subject: string, text: string, html: string): Promise<void> {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const connectionKey = process.env["GOOGLE_MAIL_API_KEY"];
-  if (!lovableKey || !connectionKey) throw new Error("Gmail connection is not configured.");
-  await assertExpectedSender(lovableKey, connectionKey);
-  const boundary = "offfeed-notification-boundary";
-  const message = [
-    `To: ${to}`,
-    `Subject: ${header(subject)}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    "",
-    `--${boundary}`,
-    'Content-Type: text/plain; charset="UTF-8"',
-    "", text, "",
-    `--${boundary}`,
-    'Content-Type: text/html; charset="UTF-8"',
-    "", html, "",
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-  const raw = base64(message).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const response = await fetch(`${GATEWAY_URL}/users/me/messages/send`, {
+  const apiKey = process.env["RESEND_API_KEY"];
+  if (!apiKey) throw new Error("Resend is not configured: RESEND_API_KEY is missing.");
+
+  const response = await fetch(RESEND_API_URL, {
     method: "POST",
-    headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connectionKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ raw }),
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from: FROM_ADDRESS, to: [to], subject, text, html }),
   });
-  if (!response.ok) throw new Error(`Gmail send failed [${response.status}]: ${await response.text()}`);
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Resend email failed [${response.status}]: ${detail.slice(0, 500)}`);
+  }
 }
 
 export type BrandApplicationEmail = {
@@ -65,13 +39,6 @@ export type BrandApplicationEmail = {
 };
 
 export async function sendBrandApplicationEmail(application: BrandApplicationEmail): Promise<void> {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const connectionKey = process.env["GOOGLE_MAIL_API_KEY"];
-  if (!lovableKey || !connectionKey) {
-    console.error("[brand-application-email] Gmail connection is not configured.");
-    return;
-  }
-
   const rows: Array<[string, string]> = [
     ["Brand", application.brandName],
     ["Category", application.category],
@@ -101,43 +68,10 @@ export async function sendBrandApplicationEmail(application: BrandApplicationEma
 
   const text = `${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nAbout the brand:\n${application.description}\n\nReview and decide: ${reviewUrl}`;
 
-  const message = [
-    `To: ${NOTIFY_ADDRESS}`,
-    `Subject: ${header(`New OFFFEED brand application — ${application.brandName}`)}`,
-    "MIME-Version: 1.0",
-    'Content-Type: multipart/alternative; boundary="offfeed-boundary"',
-    "",
-    "--offfeed-boundary",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "",
-    text,
-    "",
-    "--offfeed-boundary",
-    'Content-Type: text/html; charset="UTF-8"',
-    "",
-    html,
-    "",
-    "--offfeed-boundary--",
-    "",
-  ].join("\r\n");
-
-  const raw = base64(message).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-  await assertExpectedSender(lovableKey, connectionKey);
-
-  const response = await fetch(`${GATEWAY_URL}/users/me/messages/send`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${lovableKey}`,
-      "X-Connection-Api-Key": connectionKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ raw }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    console.error(`[brand-application-email] Admin notification failed [${response.status}]: ${body}`);
+  try {
+    await sendVerifiedEmail(NOTIFY_ADDRESS, `New OFFFEED brand application — ${application.brandName}`, text, html);
+  } catch (error) {
+    console.error("[brand-application-email] Admin notification failed", error);
   }
 
   const applicantText = `Hi ${application.contactName},\n\nThank you for applying to join OFFFEED with ${application.brandName}. We have received your application and our team will review it. We will email you again when a decision has been made.\n\nOFFFEED team`;
@@ -152,12 +86,6 @@ export async function sendBrandDecisionEmail({ brandName, email, approved, reaso
   reason?: string | undefined;
   commissionRate: number;
 }): Promise<void> {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const connectionKey = process.env["GOOGLE_MAIL_API_KEY"];
-  if (!lovableKey || !connectionKey) {
-    throw new Error("Gmail connection is not configured: LOVABLE_API_KEY or GOOGLE_MAIL_API_KEY is missing.");
-  }
-
   const subject = approved ? `Welcome to OFFFEED, ${brandName}!` : `An update on your OFFFEED application`;
   const headline = approved ? `Welcome to OFFFEED, ${brandName}.` : `An update on your OFFFEED application`;
   const body = approved
@@ -165,34 +93,7 @@ export async function sendBrandDecisionEmail({ brandName, email, approved, reaso
     : `Thank you for taking the time to introduce ${brandName} to OFFFEED and for sharing your work with us. After careful consideration, we’re sorry that we’re unable to move forward with the application at this time. This decision doesn’t take away from the effort you’ve put into your brand, and we truly appreciate your interest in OFFFEED.${reason ? `\n\nA note from our review team: ${reason}` : ""} We wish you and your brand all the very best, and hope there may be an opportunity to connect in the future.`;
   const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.7;color:#2b1c18"><h2 style="font-weight:600">${escapeHtml(headline)}</h2><p>${escapeHtml(body).replace(/\n/g, "<br>")}</p>${approved ? `<p style="color:#8a6f68">There are no upfront subscription or listing fees.</p>` : ""}<p>With care,<br>OFFFEED team</p></div>`;
   const text = `${headline}\n\n${body}\n\nWith care,\nOFFFEED`;
-  const message = [
-    `To: ${email}`,
-    `Subject: ${header(subject)}`,
-    "MIME-Version: 1.0",
-    'Content-Type: multipart/alternative; boundary="offfeed-decision-boundary"',
-    "",
-    "--offfeed-decision-boundary",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "",
-    text,
-    "",
-    "--offfeed-decision-boundary",
-    'Content-Type: text/html; charset="UTF-8"',
-    "",
-    html,
-    "",
-    "--offfeed-decision-boundary--",
-    "",
-  ].join("\r\n");
-  const raw = base64(message).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  await assertExpectedSender(lovableKey, connectionKey);
-
-  const response = await fetch(`${GATEWAY_URL}/users/me/messages/send`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connectionKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ raw }),
-  });
-  if (!response.ok) throw new Error(`Gmail send failed [${response.status}]: ${await response.text()}`);
+  await sendVerifiedEmail(email, subject, text, html);
 }
 
 
