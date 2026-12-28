@@ -308,6 +308,13 @@ function ARStudio() {
         if (!cancelled) productEarringRef.current = pair;
       } else if (!cancelled) {
         const trimmed = await trimTransparentImage(image, accessoryProduct);
+        // Sunglasses overlays must be a wide, accessory-only cutout. A portrait
+        // silhouette is almost always a model photo that local background removal
+        // has retained as the "product"; never place that full person over the camera.
+        if (jewelleryKind === "sunglasses" && trimmed.image.naturalWidth / trimmed.image.naturalHeight < 1.15) {
+          URL.revokeObjectURL(trimmed.url);
+          throw new Error("This photo still contains the model rather than just the sunglasses. Ask the brand for a transparent sunglasses-only AR image, then try again.");
+        }
         objectUrls.push(trimmed.url);
         productOverlayRef.current = trimmed.image;
         if (isLivingProduct) setLivingCutoutUrl(trimmed.url);
@@ -821,7 +828,7 @@ function ARStudio() {
                 </div>
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? accessoryProduct ? "OFFFEED creates a free accessory cutout on your device. For cleaner results, use a clear product photo with the accessory separated from the background." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
+                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? accessoryProduct ? "For sunglasses, use a wide transparent PNG containing only the glasses—not a model wearing them. OFFFEED checks the cutout before placing it over your face." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
 
               </div>
               {cameraError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{cameraError}</p>}
