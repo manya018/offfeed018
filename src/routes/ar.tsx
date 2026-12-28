@@ -572,7 +572,7 @@ function ARStudio() {
               const drawBodyAsset = (x: number, y: number, baseWidth: number, referenceMm: number, rotation = 0, alignTop = false) => {
                 const image = productOverlayRef.current;
                 if (!image?.complete || image.naturalWidth <= 0) return false;
-                const ringScale = jewelleryKind === "ring" ? 0.95 : jewelleryKind === "handbag" ? 1.05 : 0.55;
+                const ringScale = jewelleryKind === "ring" ? 0.95 : jewelleryKind === "handbag" ? 1.05 : clothingProduct ? 1 : 0.55;
                 const drawWidth = Math.max(8, Math.min(baseWidth * 1.2, arWidthMm ? baseWidth * arWidthMm / referenceMm : baseWidth * ringScale));
                 const aspectHeight = drawWidth * image.naturalHeight / image.naturalWidth;
                 const measuredHeight = arHeightMm ? baseWidth * arHeightMm / referenceMm : aspectHeight;
@@ -806,7 +806,7 @@ function ARStudio() {
               {cameraOpen ? (
                 <>
                   <video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover [transform:scaleX(-1)]" />
-                  <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none cursor-grab" aria-label="Drag to adjust accessory placement" onPointerDown={(event) => { if (!accessoryProduct) return; event.currentTarget.setPointerCapture(event.pointerId); accessoryDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: accessoryAdjustRef.current.x, originY: accessoryAdjustRef.current.y }; }} onPointerMove={(event) => { const drag = accessoryDragRef.current; if (!drag || drag.pointerId !== event.pointerId) return; const rect = event.currentTarget.getBoundingClientRect(); setAccessoryAdjust((current) => ({ ...current, x: Math.max(-45, Math.min(45, drag.originX + ((event.clientX - drag.startX) / rect.width) * 100)), y: Math.max(-45, Math.min(45, drag.originY + ((event.clientY - drag.startY) / rect.height) * 100)) })); }} onPointerUp={() => { accessoryDragRef.current = null; }} onPointerCancel={() => { accessoryDragRef.current = null; }} />
+                  <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none cursor-grab" aria-label="Drag to adjust accessory placement" onPointerDown={(event) => { if (!adjustableOverlay) return; event.currentTarget.setPointerCapture(event.pointerId); accessoryDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: accessoryAdjustRef.current.x, originY: accessoryAdjustRef.current.y }; }} onPointerMove={(event) => { const drag = accessoryDragRef.current; if (!drag || drag.pointerId !== event.pointerId) return; const rect = event.currentTarget.getBoundingClientRect(); setAccessoryAdjust((current) => ({ ...current, x: Math.max(-45, Math.min(45, drag.originX + ((event.clientX - drag.startX) / rect.width) * 100)), y: Math.max(-45, Math.min(45, drag.originY + ((event.clientY - drag.startY) / rect.height) * 100)) })); }} onPointerUp={() => { accessoryDragRef.current = null; }} onPointerCancel={() => { accessoryDragRef.current = null; }} />
                   <div className="absolute inset-x-3 top-3 flex justify-center">
                     <span className="rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-xs font-medium text-white backdrop-blur">{statusText[trackingState]}</span>
                   </div>
