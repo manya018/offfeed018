@@ -565,7 +565,7 @@ function ARStudio() {
               const drawBodyAsset = (x: number, y: number, baseWidth: number, referenceMm: number, rotation = 0, alignTop = false) => {
                 const image = productOverlayRef.current;
                 if (!image?.complete || image.naturalWidth <= 0) return false;
-                const ringScale = jewelleryKind === "ring" ? 0.95 : 0.55;
+                const ringScale = jewelleryKind === "ring" ? 0.95 : jewelleryKind === "handbag" ? 1.05 : 0.55;
                 const drawWidth = Math.max(8, Math.min(baseWidth * 1.2, arWidthMm ? baseWidth * arWidthMm / referenceMm : baseWidth * ringScale));
                 const aspectHeight = drawWidth * image.naturalHeight / image.naturalWidth;
                 const measuredHeight = arHeightMm ? baseWidth * arHeightMm / referenceMm : aspectHeight;
@@ -610,7 +610,7 @@ function ARStudio() {
                     const shoulderWidth = Math.hypot(shoulder.x - oppositeShoulder.x, shoulder.y - oppositeShoulder.y);
                     const bagX = hip.x + shoulderWidth * 0.42;
                     const bagY = hip.y - shoulderWidth * 0.02;
-                    bodyTracked = drawBodyAsset(bagX, bagY, Math.max(28, shoulderWidth * 0.48), 300, 0.04);
+                    bodyTracked = drawBodyAsset(bagX, bagY, Math.max(36, shoulderWidth * 0.78), 260, 0.04);
                   } else if ((jewelleryKind === "neck" || jewelleryKind === "brooch" || jewelleryKind === "other") && pose[11] && pose[12] && (pose[11].visibility ?? 0) > 0.35 && (pose[12].visibility ?? 0) > 0.35) {
                     const left = mapPoint(pose[11]); const right = mapPoint(pose[12]);
                     const shoulderWidth = Math.hypot(left.x - right.x, left.y - right.y);
