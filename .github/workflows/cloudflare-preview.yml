@@ -1,6 +1,8 @@
 name: OFFFEED Cloudflare preview
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,8 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-preview:
-    name: Build and deploy isolated preview
+  build-preview:
+    name: Build and verify Cloudflare output
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,6 +37,7 @@ jobs:
           echo "Nitro Cloudflare Worker output is present."
 
       - name: Deploy isolated preview Worker
+        if: github.event_name == 'workflow_dispatch'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
