@@ -315,11 +315,8 @@ function ARStudio() {
       if (!cancelled) setCutoutState("ready");
     };
     const prepareProductCutout = async () => {
-      if (accessoryProduct && !arImageUrl) {
-        setCutoutState("error");
-        setCutoutError("This photo includes the model. To show only the accessory, the brand must upload a transparent PNG cutout containing just the product.");
-        return;
-      }
+      // Accessories can use the same free on-device cutout pipeline as other products.
+      // A brand-uploaded transparent AR image remains preferred when available.
       // Living previews must regenerate from the original product photo so older
       // saved cutouts don't keep showing the previous detail-loss result.
       if (arImageUrl && (!isLivingProduct || !imageUrl)) {
@@ -764,7 +761,7 @@ function ARStudio() {
                   <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Selected {accessoryProduct ? "accessory" : "jewellery"}</p>
                   <h3 className="mt-1 line-clamp-2 font-medium">{productName}</h3>
                   <p className="mt-1 text-xs text-muted-foreground">This is the product you selected from Discover.</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm per earring.` : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm.` : accessoryProduct ? "Cutout ready. Keep your face, wrist or upper body in view for placement." : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
                 </div>
               </div>
             )}
@@ -824,7 +821,7 @@ function ARStudio() {
                 </div>
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? accessoryProduct ? "The camera can track you, but this product needs a transparent PNG containing only the accessory. Ask the brand to upload its AR cutout." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
+                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? accessoryProduct ? "OFFFEED creates a free accessory cutout on your device. For cleaner results, use a clear product photo with the accessory separated from the background." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
 
               </div>
               {cameraError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{cameraError}</p>}
