@@ -31,9 +31,38 @@ function loadRuntime(): Promise<OrtRuntime> {
       script.onload = () => window.ort ? resolve(window.ort) : reject(new Error("The local image model could not start."));
       script.onerror = () => reject(new Error("The free on-device image model could not be downloaded. Check your connection and retry."));
       document.head.appendChild(script);
+    }).catch((error) => {
+      runtimePromise = null;
+      throw error;
     });
   }
   return runtimePromise;
+}
+
+type DecodedProductImage = ImageBitmap | HTMLImageElement;
+
+/** Safari versions without createImageBitmap can still decode through a regular Image element. */
+async function decodeProductImage(source: Blob): Promise<DecodedProductImage> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(source, { imageOrientation: "from-image" });
+    } catch {
+      // Fall through to the HTMLImageElement decoder used by older mobile browsers.
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(source);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("This browser couldn't decode the product photo. Try a JPG or PNG image."));
+      image.src = objectUrl;
+    });
+    return image;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 async function loadModel(): Promise<Uint8Array> {
@@ -59,7 +88,10 @@ async function getSession(runtime: OrtRuntime): Promise<OrtSession> {
         executionProviders: ["wasm"],
         graphOptimizationLevel: "all",
       });
-    })();
+    })().catch((error) => {
+      sessionPromise = null;
+      throw error;
+    });
   }
   return sessionPromise;
 }
@@ -71,7 +103,7 @@ export async function removeBackgroundLocally(source: Blob, options: { preserveF
 
   const runtime = await loadRuntime();
   const session = await getSession(runtime);
-  const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+  const bitmap = await decodeProductImage(source);
   try {
     const inputCanvas = document.createElement("canvas");
     inputCanvas.width = 1024;
@@ -154,7 +186,7 @@ export async function removeBackgroundLocally(source: Blob, options: { preserveF
     if (output.size > 8 * 1024 * 1024) throw new Error("The transparent cutout is over 8 MB. Try a smaller product photo.");
     return output;
   } finally {
-    bitmap.close();
+    if ("close" in bitmap && typeof bitmap.close === "function") bitmap.close();
   }
 }
 
@@ -199,7 +231,7 @@ export async function extractClothingCutoutLocally(source: Blob, category: strin
 
   const runtime = await loadRuntime();
   const session = await getGarmentSession(runtime);
-  const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+  const bitmap = await decodeProductImage(source);
   try {
     const inputCanvas = document.createElement("canvas");
     inputCanvas.width = 512;
@@ -277,6 +309,6 @@ export async function extractClothingCutoutLocally(source: Blob, category: strin
     if (output.size > 8 * 1024 * 1024) throw new Error("The clothing cutout is over 8 MB. Try a smaller product photo.");
     return output;
   } finally {
-    bitmap.close();
+    if ("close" in bitmap && typeof bitmap.close === "function") bitmap.close();
   }
 }
