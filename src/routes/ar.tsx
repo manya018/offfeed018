@@ -361,7 +361,7 @@ function ARStudio() {
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       productEarringRef.current = null;
     };
-  }, [arImageUrl, imageUrl, jewelleryKind]);
+  }, [arImageUrl, imageUrl, jewelleryKind, productCategory]);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
