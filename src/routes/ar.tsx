@@ -262,7 +262,8 @@ function ARStudio() {
   const { productName, productCategory, imageUrl, arImageUrl, modelUrl, arWidthMm, arHeightMm } = Route.useSearch();
   const jewelleryKind = getJewelleryKind(productCategory ?? "", productName ?? "");
   const accessoryProduct = ["sunglasses", "watch", "handbag"].includes(jewelleryKind);
-  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl || (productCategory ?? "").toLowerCase().includes("home") ? "living" : accessoryProduct ? "accessories" : "jewellery");
+  const isLivingProduct = /home|living|furniture|decor|lighting|lamp|kitchen|dining|bed|bath|garden|interior/i.test(productCategory ?? "");
+  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl || isLivingProduct ? "living" : accessoryProduct ? "accessories" : "jewellery");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
@@ -309,7 +310,7 @@ function ARStudio() {
         const trimmed = await trimTransparentImage(image, accessoryProduct);
         objectUrls.push(trimmed.url);
         productOverlayRef.current = trimmed.image;
-        if ((productCategory ?? "").toLowerCase().includes("home")) setLivingCutoutUrl(trimmed.url);
+        if (isLivingProduct) setLivingCutoutUrl(trimmed.url);
       }
       if (!cancelled) setCutoutState("ready");
     };
@@ -343,7 +344,7 @@ function ARStudio() {
       try {
         const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
         if (!response.ok) throw new Error("The product photo could not be downloaded.");
-        const cutout = await removeBackgroundLocally(await response.blob());
+        const cutout = await removeBackgroundLocally(await response.blob(), { preserveFineDetails: isLivingProduct });
         if (cancelled) return;
         const url = URL.createObjectURL(cutout);
         objectUrls.push(url);
@@ -361,7 +362,7 @@ function ARStudio() {
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       productEarringRef.current = null;
     };
-  }, [arImageUrl, imageUrl, jewelleryKind, productCategory]);
+  }, [arImageUrl, imageUrl, isLivingProduct, jewelleryKind, productCategory]);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
