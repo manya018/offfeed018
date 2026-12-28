@@ -572,6 +572,36 @@ function ARStudio() {
                 if (jewelleryKind === "nose") drawFaceAsset(point(1).x, point(1).y, faceWidth * 0.12);
                 if (jewelleryKind === "forehead") drawFaceAsset((point(10).x + point(168).x) / 2, point(10).y + faceWidth * 0.1, faceWidth * 0.28);
               }
+              const drawClothingMesh = (corners: Array<{x:number;y:number}>) => {
+                const image = productOverlayRef.current;
+                if (!image?.complete || image.naturalWidth <= 0 || corners.length !== 4) return false;
+                const adjustment = accessoryAdjustRef.current;
+                const center = corners.reduce((acc, point) => ({ x: acc.x + point.x / 4, y: acc.y + point.y / 4 }), { x: 0, y: 0 });
+                const points = corners.map((point) => ({
+                  x: center.x + (point.x - center.x) * adjustment.scale / 100 + adjustment.x / 100 * rect.width,
+                  y: center.y + (point.y - center.y) * adjustment.scale / 100 + adjustment.y / 100 * rect.height,
+                }));
+                const drawTriangle = (source: Array<{x:number;y:number}>, target: Array<{x:number;y:number}>) => {
+                  const [s0,s1,s2] = source; const [d0,d1,d2] = target;
+                  const denom = s0.x * (s1.y - s2.y) + s1.x * (s2.y - s0.y) + s2.x * (s0.y - s1.y);
+                  if (Math.abs(denom) < 0.001) return;
+                  const a = (d0.x * (s1.y - s2.y) + d1.x * (s2.y - s0.y) + d2.x * (s0.y - s1.y)) / denom;
+                  const c1 = (d0.x * (s2.x - s1.x) + d1.x * (s0.x - s2.x) + d2.x * (s1.x - s0.x)) / denom;
+                  const e = (d0.x * (s1.x * s2.y - s2.x * s1.y) + d1.x * (s2.x * s0.y - s0.x * s2.y) + d2.x * (s0.x * s1.y - s1.x * s0.y)) / denom;
+                  const b = (d0.y * (s1.y - s2.y) + d1.y * (s2.y - s0.y) + d2.y * (s0.y - s1.y)) / denom;
+                  const d = (d0.y * (s2.x - s1.x) + d1.y * (s0.x - s2.x) + d2.y * (s1.x - s0.x)) / denom;
+                  const f = (d0.y * (s1.x * s2.y - s2.x * s1.y) + d1.y * (s2.x * s0.y - s0.x * s2.y) + d2.y * (s0.x * s1.y - s1.x * s0.y)) / denom;
+                  ctx.save();
+                  ctx.beginPath(); ctx.moveTo(d0.x,d0.y); ctx.lineTo(d1.x,d1.y); ctx.lineTo(d2.x,d2.y); ctx.closePath(); ctx.clip();
+                  ctx.setTransform(dpr * a, dpr * b, dpr * c1, dpr * d, dpr * e, dpr * f);
+                  ctx.drawImage(image, 0, 0);
+                  ctx.restore();
+                };
+                const w = image.naturalWidth, h = image.naturalHeight;
+                drawTriangle([{x:0,y:0},{x:w,y:0},{x:w,y:h}],[points[0],points[1],points[2]]);
+                drawTriangle([{x:0,y:0},{x:w,y:h},{x:0,y:h}],[points[0],points[2],points[3]]);
+                return true;
+              };
               const drawBodyAsset = (x: number, y: number, baseWidth: number, referenceMm: number, rotation = 0, alignTop = false) => {
                 const image = productOverlayRef.current;
                 if (!image?.complete || image.naturalWidth <= 0) return false;
@@ -618,15 +648,30 @@ function ARStudio() {
                   } else if (clothingProduct && pose[11] && pose[12] && pose[23] && pose[24] && (pose[11].visibility ?? 0) > 0.35 && (pose[12].visibility ?? 0) > 0.35 && (pose[23].visibility ?? 0) > 0.35 && (pose[24].visibility ?? 0) > 0.35) {
                     const leftShoulder = mapPoint(pose[11]); const rightShoulder = mapPoint(pose[12]);
                     const leftHip = mapPoint(pose[23]); const rightHip = mapPoint(pose[24]);
-                    const shoulderWidth = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
-                    const hipWidth = Math.hypot(leftHip.x - rightHip.x, leftHip.y - rightHip.y);
-                    const centerX = (leftShoulder.x + rightShoulder.x + leftHip.x + rightHip.x) / 4;
+                    const leftElbow = pose[13] ? mapPoint(pose[13]) : leftShoulder;
+                    const rightElbow = pose[14] ? mapPoint(pose[14]) : rightShoulder;
+                    const leftWrist = pose[15] ? mapPoint(pose[15]) : leftElbow;
+                    const rightWrist = pose[16] ? mapPoint(pose[16]) : rightElbow;
                     const category = (productCategory ?? "").toLowerCase();
                     const lowerBody = /skirts?|jeans|denim|trousers?|pants|shorts|dhoti|sharara|lehenga/.test(category);
                     const fullBody = /dresses?|jumpsuits?|sarees?|anarkalis?|co-ord|sets?|suits?|sherwanis?/.test(category);
-                    const anchorY = lowerBody ? (leftHip.y + rightHip.y) / 2 + hipWidth * 0.42 : fullBody ? (leftShoulder.y + rightShoulder.y + leftHip.y + rightHip.y) / 4 : (leftShoulder.y + rightShoulder.y) / 2 + shoulderWidth * 0.48;
-                    const baseWidth = lowerBody ? Math.max(hipWidth * 1.12, shoulderWidth * 0.78) : fullBody ? shoulderWidth * 1.18 : shoulderWidth * 1.12;
-                    bodyTracked = drawBodyAsset(centerX, anchorY, Math.max(40, baseWidth), 420, 0, false);
+                    const garmentTopY = lowerBody ? (leftHip.y + rightHip.y) / 2 : Math.min(leftShoulder.y, rightShoulder.y) - Math.abs(leftShoulder.x - rightShoulder.x) * 0.08;
+                    const garmentBottomY = lowerBody ? Math.max(leftHip.y, rightHip.y) + Math.abs(leftHip.x - rightHip.x) * 0.72 : fullBody ? Math.max(leftHip.y, rightHip.y) + Math.abs(leftHip.x - rightHip.x) * 0.72 : Math.max(leftHip.y, rightHip.y) + Math.abs(leftHip.x - rightHip.x) * 0.12;
+                    const shoulderExpand = 0.14;
+                    const leftTop = { x: leftShoulder.x - (leftShoulder.x - rightShoulder.x) * shoulderExpand, y: garmentTopY };
+                    const rightTop = { x: rightShoulder.x + (leftShoulder.x - rightShoulder.x) * shoulderExpand, y: garmentTopY };
+                    const leftBottom = lowerBody
+                      ? { x: leftHip.x - (leftHip.x - rightHip.x) * 0.08, y: garmentBottomY }
+                      : { x: leftHip.x - (leftHip.x - rightHip.x) * 0.10, y: garmentBottomY };
+                    const rightBottom = lowerBody
+                      ? { x: rightHip.x + (leftHip.x - rightHip.x) * 0.08, y: garmentBottomY }
+                      : { x: rightHip.x + (leftHip.x - rightHip.x) * 0.10, y: garmentBottomY };
+                    // Slightly shape the garment's side edges toward elbows for
+                    // sleeve-aware proportions while retaining hip width below.
+                    const sleeveInfluence = lowerBody ? 0 : 0.12;
+                    leftTop.x += (leftElbow.x - leftShoulder.x) * sleeveInfluence * 0.15 + (leftWrist.x - leftElbow.x) * sleeveInfluence * 0.08;
+                    rightTop.x += (rightElbow.x - rightShoulder.x) * sleeveInfluence * 0.15 + (rightWrist.x - rightElbow.x) * sleeveInfluence * 0.08;
+                    bodyTracked = drawClothingMesh([leftTop, rightTop, rightBottom, leftBottom]);
                   } else if (jewelleryKind === "handbag" && pose[11] && pose[12] && pose[23] && (pose[11].visibility ?? 0) > 0.35) {
                     const shoulder = mapPoint(pose[11]);
                     const oppositeShoulder = mapPoint(pose[12]);
