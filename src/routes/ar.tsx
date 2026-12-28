@@ -273,6 +273,10 @@ function ARStudio() {
   const [livingCutoutUrl, setLivingCutoutUrl] = useState("");
   const [livingScale, setLivingScale] = useState(42);
   const [livingPosition, setLivingPosition] = useState({ x: 50, y: 52 });
+  const [accessoryAdjust, setAccessoryAdjust] = useState({ x: 0, y: 0, scale: 100 });
+  const accessoryAdjustRef = useRef(accessoryAdjust);
+  const accessoryDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
+  accessoryAdjustRef.current = accessoryAdjust;
   const [earringStyle, setEarringStyle] = useState<EarringStyle>("hoop");
   const [metal, setMetal] = useState<Metal>("gold");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -538,7 +542,8 @@ function ARStudio() {
                 const rightEye = point(263);
                 const eyeDistance = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
                 if (eyeDistance > 0) {
-                  const width = eyeDistance * 1.48;
+                  const adjustment = accessoryAdjustRef.current;
+                  const width = eyeDistance * 1.48 * adjustment.scale / 100;
                   const height = width * productOverlay.naturalHeight / productOverlay.naturalWidth;
                   // Face landmarks are mirrored to match the selfie video. Their
                   // index order can therefore run right-to-left; normalize the
@@ -547,7 +552,7 @@ function ARStudio() {
                   const eyeDeltaY = rightEye.y - leftEye.y;
                   const angle = Math.atan2(eyeDeltaY * Math.sign(eyeDeltaX || 1), Math.abs(eyeDeltaX));
                   ctx.save();
-                  ctx.translate((leftEye.x + rightEye.x) / 2, (leftEye.y + rightEye.y) / 2);
+                  ctx.translate((leftEye.x + rightEye.x) / 2 + (accessoryAdjustRef.current.x / 100) * rect.width, (leftEye.y + rightEye.y) / 2 + (accessoryAdjustRef.current.y / 100) * rect.height);
                   ctx.rotate(angle);
                   ctx.drawImage(productOverlay, -width / 2, -height * 0.48, width, height);
                   ctx.restore();
@@ -571,8 +576,10 @@ function ARStudio() {
                 const measuredHeight = arHeightMm ? baseWidth * arHeightMm / referenceMm : aspectHeight;
                 const drawHeight = Math.max(8, Math.min(rect.height * 0.65, measuredHeight));
                 ctx.save();
-                ctx.translate(x, y);
+                const adjustment = accessoryAdjustRef.current;
+                ctx.translate(x + (adjustment.x / 100) * rect.width, y + (adjustment.y / 100) * rect.height);
                 if (rotation) ctx.rotate(rotation);
+                ctx.scale(adjustment.scale / 100, adjustment.scale / 100);
                 ctx.drawImage(image, -drawWidth / 2, alignTop ? 0 : -drawHeight / 2, drawWidth, drawHeight);
                 ctx.restore();
                 return true;
@@ -785,7 +792,7 @@ function ARStudio() {
               {cameraOpen ? (
                 <>
                   <video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover [transform:scaleX(-1)]" />
-                  <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" aria-label="Virtual accessory preview" />
+                  <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none cursor-grab" aria-label="Drag to adjust accessory placement" onPointerDown={(event) => { if (!accessoryProduct) return; event.currentTarget.setPointerCapture(event.pointerId); accessoryDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: accessoryAdjustRef.current.x, originY: accessoryAdjustRef.current.y }; }} onPointerMove={(event) => { const drag = accessoryDragRef.current; if (!drag || drag.pointerId !== event.pointerId) return; const rect = event.currentTarget.getBoundingClientRect(); setAccessoryAdjust((current) => ({ ...current, x: Math.max(-45, Math.min(45, drag.originX + ((event.clientX - drag.startX) / rect.width) * 100)), y: Math.max(-45, Math.min(45, drag.originY + ((event.clientY - drag.startY) / rect.height) * 100)) })); }} onPointerUp={() => { accessoryDragRef.current = null; }} onPointerCancel={() => { accessoryDragRef.current = null; }} />
                   <div className="absolute inset-x-3 top-3 flex justify-center">
                     <span className="rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-xs font-medium text-white backdrop-blur">{statusText[trackingState]}</span>
                   </div>
@@ -821,6 +828,11 @@ function ARStudio() {
                   ))}
                 </div>}
               </div>
+              {accessoryProduct && cameraOpen && <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Adjust your accessory</p><button type="button" onClick={() => setAccessoryAdjust({ x: 0, y: 0, scale: 100 })} className="text-xs font-medium text-primary">Reset position</button></div>
+                <p className="text-xs leading-5 text-muted-foreground">Drag the accessory on the camera preview to move it. Use the slider to change its size.</p>
+                <div className="flex items-center gap-3"><label htmlFor="accessory-ar-scale" className="w-12 text-xs">Size</label><input id="accessory-ar-scale" type="range" min="50" max="180" value={accessoryAdjust.scale} onChange={(event) => setAccessoryAdjust((current) => ({ ...current, scale: Number(event.target.value) }))} className="min-w-0 flex-1"/><span className="w-10 text-right text-xs tabular-nums">{accessoryAdjust.scale}%</span></div>
+              </div>}
               {jewelleryKind === "earrings" && <div>
                 <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Metal finish</p>
                 <div className="flex flex-wrap gap-2">
