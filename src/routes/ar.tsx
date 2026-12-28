@@ -320,7 +320,9 @@ function ARStudio() {
         setCutoutError("This photo includes the model. To show only the accessory, the brand must upload a transparent PNG cutout containing just the product.");
         return;
       }
-      if (arImageUrl) {
+      // Living previews must regenerate from the original product photo so older
+      // saved cutouts don't keep showing the previous detail-loss result.
+      if (arImageUrl && (!isLivingProduct || !imageUrl)) {
         try {
           const response = await fetch(arImageUrl, { mode: "cors", credentials: "omit" });
           if (!response.ok) throw new Error("The saved product cutout could not be downloaded.");
