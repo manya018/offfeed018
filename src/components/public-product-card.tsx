@@ -23,6 +23,7 @@ export function PublicProductCard({ product, spotlightCampaignId }: { product: P
   const arSearchText = `${product.category} ${product.productName} ${(product.tags ?? []).join(" ")}`.toLowerCase();
   const supportsLivingAr = product.audience.includes("home") && Boolean(product.arImageUrl || product.arModelUrl || product.imageUrl || product.imageUrls?.length);
   const supportsArTryOn = /jewellery|jewelry|earring|studs?|hoops?|jhumkas?|drops?|necklace|pendant|rings?|bracelets?|bangles?|anklets?|maang.?tikka|nose.?pins?|brooch|jewellery sets?|jewelry sets?|sunglasses|sun glasses|eyewear|spectacles|shades|watches?|timepieces?|handbags?|purses?|totes?|cross.?body|sling bags?|shoulder bags?/.test(arSearchText);
+  const supportsClothingAr = /tops?|t-shirts?|polos?|shirts?|blouses?|dresses?|skirts?|jeans|denim|trousers?|pants|shorts|co-ord|jumpsuits?|jackets?|outerwear|knitwear|sweatshirts?|hoodies|activewear|lingerie|loungewear|sarees?|lehengas?|kurtas?|suits?|anarkalis?|sharara|dupatta|indo-western|ethnic co-ords?|sherwanis?|nehru jackets?|bandhgalas?|dhoti pants|waistcoats?/i.test(arSearchText);
 
   useEffect(() => { if (spotlightCampaignId) void recordSpotlightEvent({ data: { campaignId: spotlightCampaignId, productId: product.id, eventType: "view", visitorId } }); }, [spotlightCampaignId, product.id, visitorId]);
 
@@ -153,6 +154,7 @@ export function PublicProductCard({ product, spotlightCampaignId }: { product: P
             <Link to="/ar" search={{ productName: product.productName, productCategory: product.category, imageUrl: product.imageUrl ?? product.imageUrls?.[0] ?? "", arImageUrl: product.arImageUrl ?? "", arWidthMm: product.arWidthMm ?? undefined, arHeightMm: product.arHeightMm ?? undefined }}><Sparkles className="mr-2 size-4" /> Try in AR</Link>
           </Button>
         )}
+        {supportsClothingAr && <Button asChild variant="outline" className="mt-2 w-full border-primary/40 text-primary hover:bg-primary/5"><Link to="/ar" search={{ productName: product.productName, productCategory: product.category, imageUrl: product.imageUrl ?? product.imageUrls?.[0] ?? "", arImageUrl: product.arImageUrl ?? "" }}><Sparkles className="mr-2 size-4" /> Preview clothing in AR</Link></Button>}
         <ProductReviews productId={product.id} productName={product.productName} />
       </div>
       {showVariantPicker && (
