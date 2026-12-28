@@ -157,3 +157,126 @@ export async function removeBackgroundLocally(source: Blob, options: { preserveF
     bitmap.close();
   }
 }
+
+
+// SCHP ATR human parser (MIT model card), quantized INT8 ONNX (~66 MB).
+// Unlike generic background removal, this model labels clothing separately from
+// face, hair, arms, legs and background. All inference stays in the browser.
+type GarmentOrtSession = {
+  run(input: Record<string, unknown>): Promise<Record<string, { data: Float32Array; dims?: number[] }>>;
+};
+let garmentSessionPromise: Promise<GarmentOrtSession> | null = null;
+const GARMENT_MODEL_URL = "https://huggingface.co/pirocheto/schp-atr-18/resolve/a54fa65e7e4f27f21011f652ffc0053ebb24b292/onnx/schp-atr-18-int8-static.onnx";
+
+async function getGarmentSession(runtime: OrtRuntime): Promise<GarmentOrtSession> {
+  if (!garmentSessionPromise) {
+    garmentSessionPromise = (async () => {
+      const response = await fetch(GARMENT_MODEL_URL, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error("The free clothing segmentation model could not be downloaded. Check your connection and retry.");
+      const model = new Uint8Array(await response.arrayBuffer());
+      runtime.env.wasm.wasmPaths = ORT_BASE;
+      runtime.env.wasm.numThreads = 1;
+      return runtime.InferenceSession.create(model, {
+        executionProviders: ["wasm"],
+        graphOptimizationLevel: "all",
+      }) as Promise<GarmentOrtSession>;
+    })().catch((error) => {
+      garmentSessionPromise = null;
+      throw error;
+    });
+  }
+  return garmentSessionPromise;
+}
+
+/**
+ * Extracts clothing pixels from a model photo using fashion-specific human parsing.
+ * The parser isolates visible garment regions; it cannot invent fabric hidden by
+ * arms/body or turn a worn garment into a fully laid-flat product photograph.
+ */
+export async function extractClothingCutoutLocally(source: Blob, category: string): Promise<Blob> {
+  if (!source.type.startsWith("image/")) throw new Error("Choose a supported clothing product image.");
+  if (source.size > 12 * 1024 * 1024) throw new Error("The clothing photo must be 12 MB or smaller.");
+
+  const runtime = await loadRuntime();
+  const session = await getGarmentSession(runtime);
+  const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+  try {
+    const inputCanvas = document.createElement("canvas");
+    inputCanvas.width = 512;
+    inputCanvas.height = 512;
+    const inputContext = inputCanvas.getContext("2d", { willReadFrequently: true });
+    if (!inputContext) throw new Error("Clothing image processing is unavailable in this browser.");
+    inputContext.drawImage(bitmap, 0, 0, 512, 512);
+    const pixels = inputContext.getImageData(0, 0, 512, 512).data;
+    const pixelCount = 512 * 512;
+    const tensorData = new Float32Array(pixelCount * 3);
+    const mean = [0.406, 0.456, 0.485];
+    const std = [0.225, 0.224, 0.229];
+    for (let i = 0; i < pixelCount; i++) {
+      tensorData[i] = ((pixels[i * 4] ?? 0) / 255 - mean[0]) / std[0];
+      tensorData[pixelCount + i] = ((pixels[i * 4 + 1] ?? 0) / 255 - mean[1]) / std[1];
+      tensorData[pixelCount * 2 + i] = ((pixels[i * 4 + 2] ?? 0) / 255 - mean[2]) / std[2];
+    }
+    const result = await session.run({
+      pixel_values: new runtime.Tensor("float32", tensorData, [1, 3, 512, 512]),
+    });
+    const logits = result.logits?.data;
+    if (!logits || logits.length < 18 * pixelCount) throw new Error("The clothing segmentation model returned an invalid mask.");
+
+    const normalizedCategory = category.toLowerCase();
+    let garmentLabels: number[];
+    if (/dress|jumpsuit|saree|lehenga|anarkali|sharara|co-ord|suit|sherwani|indo-western/.test(normalizedCategory)) {
+      garmentLabels = [4, 5, 6, 7, 8, 17];
+    } else if (/skirt|jeans|denim|trouser|pants|shorts|dhoti|waistcoat/.test(normalizedCategory)) {
+      garmentLabels = [5, 6, 8];
+    } else if (/dupatta|scarf|stole/.test(normalizedCategory)) {
+      garmentLabels = [17, 4];
+    } else {
+      garmentLabels = [4, 8, 17];
+    }
+    const allowed = new Set(garmentLabels);
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.width = 512;
+    maskCanvas.height = 512;
+    const maskContext = maskCanvas.getContext("2d");
+    if (!maskContext) throw new Error("The clothing mask could not be created.");
+    const maskImage = maskContext.createImageData(512, 512);
+    let selectedPixels = 0;
+    for (let pixel = 0; pixel < pixelCount; pixel++) {
+      let bestLabel = 0;
+      let bestScore = -Infinity;
+      for (let label = 0; label < 18; label++) {
+        const score = logits[label * pixelCount + pixel] ?? -Infinity;
+        if (score > bestScore) { bestScore = score; bestLabel = label; }
+      }
+      if (allowed.has(bestLabel)) {
+        const at = pixel * 4;
+        maskImage.data[at] = 255;
+        maskImage.data[at + 1] = 255;
+        maskImage.data[at + 2] = 255;
+        maskImage.data[at + 3] = 255;
+        selectedPixels++;
+      }
+    }
+    if (selectedPixels < pixelCount * 0.008) throw new Error("No clear garment region was detected. Upload a front-facing garment photo or a transparent garment-only PNG.");
+
+    maskContext.putImageData(maskImage, 0, 0);
+    const outputScale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+    const outputCanvas = document.createElement("canvas");
+    outputCanvas.width = Math.max(1, Math.round(bitmap.width * outputScale));
+    outputCanvas.height = Math.max(1, Math.round(bitmap.height * outputScale));
+    const outputContext = outputCanvas.getContext("2d");
+    if (!outputContext) throw new Error("The clothing cutout could not be rendered.");
+    outputContext.drawImage(bitmap, 0, 0, outputCanvas.width, outputCanvas.height);
+    outputContext.globalCompositeOperation = "destination-in";
+    outputContext.filter = "blur(1px)";
+    outputContext.drawImage(maskCanvas, 0, 0, outputCanvas.width, outputCanvas.height);
+    const output = await new Promise<Blob>((resolve, reject) => {
+      outputCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("The clothing cutout could not be saved.")), "image/png");
+    });
+    if (output.size > 8 * 1024 * 1024) throw new Error("The clothing cutout is over 8 MB. Try a smaller product photo.");
+    return output;
+  } finally {
+    bitmap.close();
+  }
+}
