@@ -605,11 +605,15 @@ function ARStudio() {
                     bodyTracked = drawBodyAsset(ankle.x, ankle.y, Math.max(20, rect.width * 0.065), 65);
                   } else if (jewelleryKind === "handbag" && pose[11] && pose[12] && pose[23] && (pose[11].visibility ?? 0) > 0.35 && (pose[23].visibility ?? 0) > 0.35) {
                     const shoulder = mapPoint(pose[11]);
-                    const hip = mapPoint(pose[23]);
                     const oppositeShoulder = mapPoint(pose[12]);
                     const shoulderWidth = Math.hypot(shoulder.x - oppositeShoulder.x, shoulder.y - oppositeShoulder.y);
-                    const bagX = hip.x + shoulderWidth * 0.42;
-                    const bagY = hip.y - shoulderWidth * 0.02;
+                    // Hang the bag beside the shoulder-side torso, not over the
+                    // abdomen. Offset outward from the body centre and down from
+                    // the shoulder so the strap starts near the shoulder line.
+                    const bodyCenterX = (shoulder.x + oppositeShoulder.x) / 2;
+                    const outward = shoulder.x < bodyCenterX ? -1 : 1;
+                    const bagX = shoulder.x + outward * shoulderWidth * 0.48;
+                    const bagY = shoulder.y + shoulderWidth * 0.78;
                     bodyTracked = drawBodyAsset(bagX, bagY, Math.max(36, shoulderWidth * 0.78), 260, 0.04);
                   } else if ((jewelleryKind === "neck" || jewelleryKind === "brooch" || jewelleryKind === "other") && pose[11] && pose[12] && (pose[11].visibility ?? 0) > 0.35 && (pose[12].visibility ?? 0) > 0.35) {
                     const left = mapPoint(pose[11]); const right = mapPoint(pose[12]);
