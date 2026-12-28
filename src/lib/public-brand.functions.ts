@@ -266,66 +266,58 @@ export const getPublicBrandProfile = createServerFn({ method: "GET" })
 export const getShopTheLookProducts = createServerFn({ method: "GET" })
   .inputValidator((input) => shopInput.parse(input))
   .handler(async ({ data }) => {
-    // Server-only catalog query with explicit public filters. Discover must not
-    // depend on anonymous RLS access to approved, published product rows.
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const supabase = supabaseAdmin;
+    // Discover is intentionally public. Query with the publishable key so the
+    // approved/published RLS policies apply; this Worker must not require a
+    // Supabase service-role secret just to render the public catalogue.
+    const supabaseUrl = process.env["SUPABASE_URL"];
+    const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    if (!supabaseUrl || !publishableKey) {
+      throw new Error("OFFFEED catalogue configuration is incomplete. Please try again shortly.");
+    }
+    const supabase = createPublicClient(supabaseUrl, publishableKey);
 
-    let { data: rows, error } = await supabase
+    // These are the columns explicitly granted to anon by the public-catalogue
+    // migration. Avoid private/newly-added columns that cause a whole PostgREST
+    // SELECT to fail even though the base product is publicly visible.
+    const { data: rows, error } = await supabase
       .from("brand_products")
-      .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, image_paths, ar_image_path, ar_width_mm, ar_height_mm, in_stock, sizes, colors, tags, audience, created_at, size_chart")
+      .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, sizes, colors, tags, audience, created_at, status, brand_approved")
       .eq("status", "published")
       .eq("brand_approved", true)
       .contains("audience", [data.audience])
       .order("created_at", { ascending: false })
       .limit(60);
-    // The AR fields are optional. Keep published catalogue items visible while
-    // the connected Lovable database is still applying the AR migrations.
-    if (error && /ar_image_path|ar_model_path|ar_width_mm|ar_height_mm|in_stock|schema cache/i.test(error.message ?? "")) {
-      const fallback = await supabase.from("brand_products")
-        .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, image_paths, sizes, colors, tags, audience, created_at, size_chart")
-        .eq("status", "published").eq("brand_approved", true).contains("audience", [data.audience])
-        .order("created_at", { ascending: false }).limit(60);
-      if (!fallback.error) {
-        rows = (fallback.data ?? []).map((row) => ({ ...row, ar_image_path: null, ar_model_path: null, ar_width_mm: null, ar_height_mm: null, in_stock: true })) as typeof rows;
-        error = null;
-      } else {
-        error = fallback.error;
-      }
-    }
     if (error) {
-      console.error("[OFFFEED Lens] Published product query failed:", error.code, error.message, error.details);
+      console.error("[OFFFEED Discover] Public catalogue query failed:", error.code, error.message);
       throw new Error("OFFFEED could not load published brand products. Please try again shortly.");
     }
     const applicationIds = [...new Set((rows ?? []).map((row) => row.brand_application_id))];
     if (!applicationIds.length) return [] as ProductWithBrand[];
 
+    // The anon role is granted only these public brand fields. Keep this query
+    // aligned with that allow-list rather than requesting private brand metadata.
     const { data: brands, error: brandsError } = await supabase
       .from("brand_applications")
-      .select("id, public_handle, brand_name, category, audience_categories")
+      .select("id, public_handle, brand_name, category")
       .in("id", applicationIds)
       .eq("status", "approved");
-    if (brandsError) throw new Error("Brand details for this edit could not be loaded.");
+    if (brandsError) {
+      console.error("[OFFFEED Discover] Public brand lookup failed:", brandsError.code, brandsError.message);
+      throw new Error("Brand details for this edit could not be loaded.");
+    }
     const brandById = new Map((brands ?? []).filter((brand) => brand.public_handle).map((brand) => [brand.id, brand]));
-    const { data: sharedGuides, error: sharedGuidesError } = await supabase.from("brand_size_guides").select("brand_application_id, category, size_chart").in("brand_application_id", applicationIds);
-    // Size guides are optional enrichment, not a prerequisite for public discovery.
-    // Keep the product feed visible when RLS correctly blocks anonymous guide access.
-    if (sharedGuidesError) console.warn("[OFFFEED Lens] Optional size guides unavailable:", sharedGuidesError.message);
-    const guideByBrandCategory = new Map((sharedGuidesError ? [] : sharedGuides ?? []).map((guide) => [`${guide.brand_application_id}:${guide.category}`, guide.size_chart]));
-    const productPaths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, ...(row.image_paths ?? [])]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
-    // Product rows are public, but their image bucket is private. Sign images
-    // with the server-only service-role client so anonymous storage RLS cannot
-    // prevent Discover from rendering an approved product photo.
+
+    // The storage policy exposes only images attached to currently approved,
+    // published products. Sign those exact product image paths as a public read.
+    const productPaths = [...new Set((rows ?? []).map((row) => row.image_path).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
     const signedUrls = new Map<string, string>();
     if (productPaths.length) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: signedFiles, error: signedError } = await supabaseAdmin.storage
+      const { data: signedFiles, error: signedError } = await supabase.storage
         .from("brand-product-images")
         .createSignedUrls(productPaths, 3600);
-      if (signedError) console.error("[OFFFEED Lens] Admin image signing failed:", signedError.message);
+      if (signedError) console.warn("[OFFFEED Discover] Some public product images could not be signed:", signedError.message);
       for (const file of signedFiles ?? []) {
         if (file.path && file.signedUrl && !file.error) signedUrls.set(file.path, file.signedUrl);
-        else console.error("[OFFFEED Lens] Admin image signing failed for file:", file.path, file.error ?? "No signed URL returned");
       }
     }
 
@@ -340,19 +332,19 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
         price: Number(row.price),
         productUrl: row.product_url,
         imageUrl: getImageUrl(row.image_path, signedUrls),
-        imageUrls: (row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : []).map((path) => getImageUrl(path, signedUrls)).filter((url): url is string => Boolean(url)),
-        arImageUrl: getImageUrl(row.ar_image_path, signedUrls),
-        arModelUrl: getImageUrl((row as any).ar_model_path ?? null, signedUrls),
-        arWidthMm: row.ar_width_mm,
-        arHeightMm: row.ar_height_mm,
-        inStock: row.in_stock !== false,
-        sizes: row.sizes,
-        sizeChart: normalizeProductSizeChart(row.size_chart) ?? normalizeProductSizeChart(guideByBrandCategory.get(`${row.brand_application_id}:${row.category}`)),
-        colors: row.colors,
-        tags: row.tags,
-        audience: row.audience,
+        imageUrls: row.image_path ? [getImageUrl(row.image_path, signedUrls)].filter((url): url is string => Boolean(url)) : [],
+        arImageUrl: null,
+        arModelUrl: null,
+        arWidthMm: null,
+        arHeightMm: null,
+        inStock: true,
+        sizes: row.sizes ?? [],
+        sizeChart: null,
+        colors: row.colors ?? [],
+        tags: row.tags ?? [],
+        audience: row.audience ?? [],
         createdAt: row.created_at,
-        brand: { name: brand.brand_name, handle: brand.public_handle, category: brand.category, homeCategories: Array.isArray((brand.audience_categories as { home?: unknown } | null)?.home) ? ((brand.audience_categories as { home: unknown[] }).home.filter((item): item is string => typeof item === "string")) : [] },
+        brand: { name: brand.brand_name, handle: brand.public_handle, category: brand.category, homeCategories: [] },
       }];
     });
     const ranked = products
