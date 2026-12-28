@@ -28,7 +28,7 @@ const experiences = [
   { id: "jewellery", title: "Jewellery", description: "Try jewellery with live face, hand, and body tracking.", icon: Gem, status: "Live preview" },
   { id: "accessories", title: "Accessories", description: "Try sunglasses, watches and handbags with live camera tracking.", icon: Glasses, status: "Live preview" },
   { id: "living", title: "Home & Living", description: "Place a product image in your room with your camera. 3D models are optional.", icon: House, status: "Free image AR" },
-  { id: "clothing", title: "Clothing", description: "Explore AI-powered outfit previews using a photo you choose.", icon: Shirt, status: "Coming next" },
+  { id: "clothing", title: "Clothing", description: "Preview clothing images against live body landmarks with adjustable placement.", icon: Shirt, status: "Free image preview" },
 ] as const;
 
 type EarringStyle = "stud" | "hoop" | "drop";
@@ -262,8 +262,9 @@ function ARStudio() {
   const { productName, productCategory, imageUrl, arImageUrl, modelUrl, arWidthMm, arHeightMm } = Route.useSearch();
   const jewelleryKind = getJewelleryKind(productCategory ?? "", productName ?? "");
   const accessoryProduct = ["sunglasses", "watch", "handbag"].includes(jewelleryKind);
+  const clothingProduct = /clothing|tops?|t-shirts?|polos?|shirts?|blouses?|dresses?|skirts?|jeans|denim|trousers?|pants|shorts|co-ord|jumpsuits?|jackets?|outerwear|knitwear|sweatshirts?|hoodies|activewear|lingerie|loungewear|sarees?|lehengas?|kurtas?|suits?|anarkalis?|sharara|dupatta|indo-western|ethnic co-ords?|sherwanis?|nehru jackets?|bandhgalas?|dhoti pants|waistcoats?/i.test(productCategory ?? "");
   const isLivingProduct = /home|living|furniture|decor|lighting|lamp|kitchen|dining|bed|bath|garden|interior/i.test(productCategory ?? "");
-  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl || isLivingProduct ? "living" : accessoryProduct ? "accessories" : "jewellery");
+  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl || isLivingProduct ? "living" : clothingProduct ? "clothing" : accessoryProduct ? "accessories" : "jewellery");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
@@ -275,6 +276,7 @@ function ARStudio() {
   const [livingPosition, setLivingPosition] = useState({ x: 50, y: 52 });
   const [accessoryAdjust, setAccessoryAdjust] = useState({ x: 0, y: 0, scale: 100 });
   const accessoryAdjustRef = useRef(accessoryAdjust);
+  const adjustableOverlay = accessoryProduct || clothingProduct;
   const accessoryDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
   accessoryAdjustRef.current = accessoryAdjust;
   const [earringStyle, setEarringStyle] = useState<EarringStyle>("hoop");
@@ -453,7 +455,7 @@ function ARStudio() {
         };
         const needsFace = ["earrings", "nose", "forehead", "sunglasses"].includes(jewelleryKind);
         const needsHands = ["ring", "wrist", "watch"].includes(jewelleryKind);
-        const needsPose = ["neck", "ankle", "brooch", "handbag", "other"].includes(jewelleryKind);
+        const needsPose = clothingProduct || ["neck", "ankle", "brooch", "handbag", "other"].includes(jewelleryKind);
         if (needsFace) {
           try { landmarker = await FaceLandmarker.createFromOptions(vision, options); }
           catch { landmarker = await FaceLandmarker.createFromOptions(vision, { ...options, baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" as const } }); }
@@ -610,7 +612,19 @@ function ARStudio() {
                   if (jewelleryKind === "ankle" && pose[27] && pose[28]) {
                     const ankle = mapPoint((pose[27].visibility ?? 0) >= (pose[28].visibility ?? 0) ? pose[27] : pose[28]);
                     bodyTracked = drawBodyAsset(ankle.x, ankle.y, Math.max(20, rect.width * 0.065), 65);
-                  } else if (jewelleryKind === "handbag" && pose[11] && pose[12] && pose[23] && (pose[11].visibility ?? 0) > 0.35 && (pose[23].visibility ?? 0) > 0.35) {
+                  } else if (clothingProduct && pose[11] && pose[12] && pose[23] && pose[24] && (pose[11].visibility ?? 0) > 0.35 && (pose[12].visibility ?? 0) > 0.35 && (pose[23].visibility ?? 0) > 0.35 && (pose[24].visibility ?? 0) > 0.35) {
+                    const leftShoulder = mapPoint(pose[11]); const rightShoulder = mapPoint(pose[12]);
+                    const leftHip = mapPoint(pose[23]); const rightHip = mapPoint(pose[24]);
+                    const shoulderWidth = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
+                    const hipWidth = Math.hypot(leftHip.x - rightHip.x, leftHip.y - rightHip.y);
+                    const centerX = (leftShoulder.x + rightShoulder.x + leftHip.x + rightHip.x) / 4;
+                    const category = (productCategory ?? "").toLowerCase();
+                    const lowerBody = /skirts?|jeans|denim|trousers?|pants|shorts|dhoti|sharara|lehenga/.test(category);
+                    const fullBody = /dresses?|jumpsuits?|sarees?|anarkalis?|co-ord|sets?|suits?|sherwanis?/.test(category);
+                    const anchorY = lowerBody ? (leftHip.y + rightHip.y) / 2 + hipWidth * 0.42 : fullBody ? (leftShoulder.y + rightShoulder.y + leftHip.y + rightHip.y) / 4 : (leftShoulder.y + rightShoulder.y) / 2 + shoulderWidth * 0.48;
+                    const baseWidth = lowerBody ? Math.max(hipWidth * 1.12, shoulderWidth * 0.78) : fullBody ? shoulderWidth * 1.18 : shoulderWidth * 1.12;
+                    bodyTracked = drawBodyAsset(centerX, anchorY, Math.max(40, baseWidth), 420, 0, false);
+                  } else if (jewelleryKind === "handbag" && pose[11] && pose[12] && pose[23] && (pose[11].visibility ?? 0) > 0.35) {
                     const shoulder = mapPoint(pose[11]);
                     const oppositeShoulder = mapPoint(pose[12]);
                     const shoulderWidth = Math.hypot(shoulder.x - oppositeShoulder.x, shoulder.y - oppositeShoulder.y);
@@ -715,7 +729,7 @@ function ARStudio() {
   const statusText: Record<TrackingState, string> = {
     idle: "Camera off",
     loading: "Preparing AR tracking…",
-    searching: ["ring", "wrist", "watch"].includes(jewelleryKind) ? "Show your hand and wrist" : jewelleryKind === "ankle" ? "Move your ankle into the frame" : jewelleryKind === "handbag" ? "Show your upper body and hips" : "Move your face into the frame",
+    searching: clothingProduct ? "Stand facing the camera with your shoulders and hips visible" : ["ring", "wrist", "watch"].includes(jewelleryKind) ? "Show your hand and wrist" : jewelleryKind === "ankle" ? "Move your ankle into the frame" : jewelleryKind === "handbag" ? "Show your upper body and hips" : "Move your face into the frame",
     found: jewelleryKind === "sunglasses" ? cutoutState === "ready" ? "Face detected · sunglasses aligned" : "Face detected · sunglasses cutout needed" : jewelleryKind === "watch" ? cutoutState === "ready" ? "Wrist detected · watch aligned" : "Wrist detected · watch cutout needed" : jewelleryKind === "handbag" ? cutoutState === "ready" ? "Body detected · bag positioned" : "Body detected · bag cutout needed" : jewelleryKind === "earrings" ? "Face detected · earrings aligned" : "Product aligned to live landmarks",
     error: "Tracking unavailable",
   };
@@ -731,7 +745,7 @@ function ARStudio() {
             Try it on, <em className="text-primary">your way.</em>
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">
-            Try jewellery, sunglasses, watches and handbags with live face, hand and body tracking.
+            Try jewellery and accessories with live tracking, place Home & Living products in your room, or preview clothing with adjustable body-aligned image overlays.
           </p>
         </div>
 
@@ -740,7 +754,7 @@ function ARStudio() {
             {experiences.map((experience) => {
               const Icon = experience.icon;
               const selected = active === experience.id;
-              const available = experience.id === "jewellery" || experience.id === "accessories" || experience.id === "living";
+              const available = true;
               return (
                 <button
                   key={experience.id}
@@ -781,10 +795,10 @@ function ARStudio() {
                   <span className="grid h-24 w-24 shrink-0 place-items-center rounded-xl bg-background text-muted-foreground"><Gem className="h-8 w-8" /></span>
                 )}
                 <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Selected {accessoryProduct ? "accessory" : "jewellery"}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Selected {clothingProduct ? "clothing" : accessoryProduct ? "accessory" : "jewellery"}</p>
                   <h3 className="mt-1 line-clamp-2 font-medium">{productName}</h3>
                   <p className="mt-1 text-xs text-muted-foreground">This is the product you selected from Discover.</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm.` : accessoryProduct ? "Cutout ready. Keep your face, wrist or upper body in view for placement." : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm.` : clothingProduct ? "Image ready. Stand facing the camera with shoulders and hips visible; adjust placement and size manually." : accessoryProduct ? "Cutout ready. Keep your face, wrist or upper body in view for placement." : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
                 </div>
               </div>
             )}
@@ -828,9 +842,9 @@ function ARStudio() {
                   ))}
                 </div>}
               </div>
-              {accessoryProduct && cameraOpen && <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Adjust your accessory</p><button type="button" onClick={() => setAccessoryAdjust({ x: 0, y: 0, scale: 100 })} className="text-xs font-medium text-primary">Reset position</button></div>
-                <p className="text-xs leading-5 text-muted-foreground">Drag the accessory on the camera preview to move it. Use the slider to change its size.</p>
+              {adjustableOverlay && cameraOpen && <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">{clothingProduct ? "Adjust your clothing preview" : "Adjust your accessory"}</p><button type="button" onClick={() => setAccessoryAdjust({ x: 0, y: 0, scale: 100 })} className="text-xs font-medium text-primary">Reset position</button></div>
+                <p className="text-xs leading-5 text-muted-foreground">Drag the {clothingProduct ? "clothing image" : "accessory"} on the camera preview to move it. Use the slider to change its size.</p>
                 <div className="flex items-center gap-3"><label htmlFor="accessory-ar-scale" className="w-12 text-xs">Size</label><input id="accessory-ar-scale" type="range" min="50" max="180" value={accessoryAdjust.scale} onChange={(event) => setAccessoryAdjust((current) => ({ ...current, scale: Number(event.target.value) }))} className="min-w-0 flex-1"/><span className="w-10 text-right text-xs tabular-nums">{accessoryAdjust.scale}%</span></div>
               </div>}
               {jewelleryKind === "earrings" && <div>
@@ -849,7 +863,7 @@ function ARStudio() {
                 </div>
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? accessoryProduct ? "For sunglasses, use a wide transparent PNG containing only the glasses—not a model wearing them. OFFFEED checks the cutout before placing it over your face." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
+                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? clothingProduct ? "For a cleaner clothing preview, use a transparent PNG of the garment alone, front-facing and laid flat or on a mannequin. Model photos may retain the person; this is an approximate adjustable image overlay, not realistic virtual fitting." : accessoryProduct ? "For sunglasses, use a wide transparent PNG containing only the glasses—not a model wearing them. OFFFEED checks the cutout before placing it over your face." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
 
               </div>
               {cameraError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{cameraError}</p>}
