@@ -540,7 +540,12 @@ function ARStudio() {
                 if (eyeDistance > 0) {
                   const width = eyeDistance * 1.48;
                   const height = width * productOverlay.naturalHeight / productOverlay.naturalWidth;
-                  const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
+                  // Face landmarks are mirrored to match the selfie video. Their
+                  // index order can therefore run right-to-left; normalize the
+                  // angle so sunglasses never rotate by ~180° and appear upside down.
+                  const eyeDeltaX = rightEye.x - leftEye.x;
+                  const eyeDeltaY = rightEye.y - leftEye.y;
+                  const angle = Math.atan2(eyeDeltaY * Math.sign(eyeDeltaX || 1), Math.abs(eyeDeltaX));
                   ctx.save();
                   ctx.translate((leftEye.x + rightEye.x) / 2, (leftEye.y + rightEye.y) / 2);
                   ctx.rotate(angle);
