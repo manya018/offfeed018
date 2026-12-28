@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { verifyAdminAccess, getAdminOverview, getAdminBrands, getAdminProducts, updateAdminBrandStatus, getAdminReturns, getAdminTrustCases } from "@/lib/admin.functions";
+import { verifyAdminAccess, getAdminOverview, getAdminBrands, getAdminProducts, updateAdminBrandStatus, getAdminReturns, getAdminTrustCases, sendOwnerResendTestEmail } from "@/lib/admin.functions";
 import { getOwnerSpotlightCampaigns, updateOwnerSpotlightCampaign } from "@/lib/spotlight.functions";
 import { getOwnerSaleNotificationOverview } from "@/lib/sale-notification-admin.functions";
 import { resolveAdminReturn } from "@/lib/admin.functions";
@@ -355,6 +355,23 @@ function SpotlightAdminSection() {
 
 function SaleNotificationsAdminSection() {
   const overview = useQuery({ queryKey: ["owner-sale-notification-overview"], queryFn: () => getOwnerSaleNotificationOverview(), retry: 1 });
+  const [testEmailPending, setTestEmailPending] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<string | null>(null);
+  const sendTestEmail = async () => {
+    setTestEmailPending(true);
+    setTestEmailResult(null);
+    try {
+      const result = await sendOwnerResendTestEmail();
+      setTestEmailResult(`Resend accepted the test email for ${result.recipient}. Check the inbox and Resend → Emails.`);
+      toast.success("Resend accepted the test email.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Test email could not be sent.";
+      setTestEmailResult(message);
+      toast.error(message);
+    } finally {
+      setTestEmailPending(false);
+    }
+  };
   const data = overview.data;
   const stats = [
     { label: "In-app audience", value: data?.inAppCustomers ?? 0 },
@@ -365,6 +382,13 @@ function SaleNotificationsAdminSection() {
   return <section>
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a28e84]">Customer communications</p><h1 className="mt-1 font-serif text-3xl text-[#493a34]">Sale notifications</h1><p className="mt-2 text-sm text-[#887a72]">Monitor queued sale announcements and delivery jobs. This view does not expose customer email addresses.</p></div><Button variant="outline" onClick={() => void overview.refetch()} className="border-[#e1d5cc] bg-[#fbf9f5] text-[#76534b]"><RefreshCw className="mr-2 size-4"/>Refresh</Button></div>
     {overview.isError ? <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{overview.error instanceof Error ? overview.error.message : "Notification data could not be loaded. Apply the notification migration first."}</div> : null}
+    <div className="mb-6 rounded-2xl border border-[#e8dfd6] bg-[#fbf9f5] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-serif text-xl text-[#493a34]">Resend email test</h2><p className="mt-1 text-sm text-[#887a72]">Send one fixed test message from notifications@offfeed.co.in to the OFFFEED operations inbox.</p></div>
+        <Button disabled={testEmailPending} onClick={() => void sendTestEmail()} className="bg-[#76534b] text-white hover:bg-[#63443e]">{testEmailPending ? <LoaderCircle className="mr-2 size-4 animate-spin"/> : <Check className="mr-2 size-4"/>}Send test email</Button>
+      </div>
+      {testEmailResult ? <p role="status" className="mt-3 text-sm text-[#76534b]">{testEmailResult}</p> : null}
+    </div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{stats.map((item) => <div key={item.label} className="rounded-2xl border border-[#e8dfd6] bg-[#fbf9f5] p-5"><p className="text-xs text-[#8e7f76]">{item.label}</p><p className="mt-3 font-serif text-4xl text-[#493a34]">{overview.isLoading ? "—" : item.value.toLocaleString("en-IN")}</p></div>)}</div>
     <div className="mt-6 rounded-2xl border border-[#e8dfd6] bg-[#fbf9f5] p-5"><h2 className="font-serif text-2xl text-[#493a34]">Recent sale notification jobs</h2>
       {overview.isLoading ? <p className="py-6 text-sm text-[#887a72]">Loading delivery history…</p> : !data?.recent.length ? <p className="py-6 text-sm text-[#887a72]">No sale notification jobs have been created yet.</p> : <div className="mt-4 divide-y divide-[#eee6df]">{data.recent.map((job: any) => <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium text-[#57463e]">{job.brand_sales?.name ?? "Sale"} · {String(job.event_type).replaceAll("_", " ")}</p><p className="mt-1 text-xs text-[#9a8a81]">Scheduled {new Date(job.scheduled_for).toLocaleString("en-IN")} · Attempts {job.attempts}</p>{job.last_error ? <p className="mt-1 text-xs text-red-700">{job.last_error}</p> : null}</div><Badge variant="outline" className="capitalize">{job.status}</Badge></div>)}</div>}

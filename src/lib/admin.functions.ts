@@ -289,3 +289,13 @@ export const getAdminTrustCases = createServerFn({ method: "GET" })
       returns: (returnRows ?? []).map((item) => ({ ...item, photos: withUrls(item.photos), order: orderById.get(item.order_id) ?? null })),
     };
   });
+
+
+export const sendOwnerResendTestEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    requireOwner(context);
+    const { sendOwnerResendTestEmail: sendTest } = await import("./brand-notification.server");
+    await sendTest();
+    return { sent: true as const, recipient: "offfeeed@gmail.com" };
+  });

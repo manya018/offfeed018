@@ -128,3 +128,14 @@ export async function sendOrderStatusEmail(order: {
   const html = `<div style="font-family:Helvetica,Arial,sans-serif;line-height:1.7;color:#2b1c18"><h2>Your order status has been updated.</h2><p>Hi ${escapeHtml(order.customerName)}, there's an update on your OFFFEED order.</p><p style="white-space:pre-line">${escapeHtml(lines)}</p>${order.trackingUrl ? `<p><a href="${escapeHtml(order.trackingUrl)}">Track your parcel</a></p>` : ""}<p>OFFFEED</p></div>`;
   await sendVerifiedEmail(order.customerEmail, `OFFFEED order update — ${order.orderNumber}`, text, html);
 }
+
+
+/**
+ * Sends a single fixed test message to the OFFFEED operations inbox.
+ * This function is only called by the authenticated, owner-only server action.
+ */
+export async function sendOwnerResendTestEmail(): Promise<void> {
+  const text = "This is a test email from OFFFEED. Your Resend integration is connected and able to send transactional email.";
+  const html = `<div style="font-family:Helvetica,Arial,sans-serif;line-height:1.7;color:#2b1c18"><h2>OFFFEED email test</h2><p>Your Resend integration is connected and able to send transactional email.</p><p>With care,<br>OFFFEED team</p></div>`;
+  await sendVerifiedEmail(NOTIFY_ADDRESS, "OFFFEED email integration test", text, html);
+}
