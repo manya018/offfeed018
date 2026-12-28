@@ -3,7 +3,7 @@ import { Camera, CameraOff, Glasses, Gem, House, Shirt, Sparkles, X } from "luci
 import { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { createElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { removeBackgroundLocally } from "@/lib/local-ar-cutout";
+import { extractClothingCutoutLocally, removeBackgroundLocally } from "@/lib/local-ar-cutout";
 
 export const Route = createFileRoute("/ar")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -356,7 +356,10 @@ function ARStudio() {
       try {
         const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
         if (!response.ok) throw new Error("The product photo could not be downloaded.");
-        const cutout = await removeBackgroundLocally(await response.blob(), { preserveFineDetails: isLivingProduct });
+        const sourceBlob = await response.blob();
+        const cutout = clothingProduct
+          ? await extractClothingCutoutLocally(sourceBlob, productCategory ?? "")
+          : await removeBackgroundLocally(sourceBlob, { preserveFineDetails: isLivingProduct });
         if (cancelled) return;
         const url = URL.createObjectURL(cutout);
         objectUrls.push(url);
@@ -798,7 +801,7 @@ function ARStudio() {
                   <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Selected {clothingProduct ? "clothing" : accessoryProduct ? "accessory" : "jewellery"}</p>
                   <h3 className="mt-1 line-clamp-2 font-medium">{productName}</h3>
                   <p className="mt-1 text-xs text-muted-foreground">This is the product you selected from Discover.</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm.` : clothingProduct ? "Image ready. Stand facing the camera with shoulders and hips visible; adjust placement and size manually." : accessoryProduct ? "Cutout ready. Keep your face, wrist or upper body in view for placement." : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{cutoutState === "loading" ? "Preparing this product’s free clothing cutout on your device…" : cutoutState === "ready" ? arWidthMm && arHeightMm ? `Measured size: ${arWidthMm} × ${arHeightMm} mm.` : clothingProduct ? "Garment cutout ready. Stand facing the camera with shoulders and hips visible; adjust placement and size manually." : accessoryProduct ? "Cutout ready. Keep your face, wrist or upper body in view for placement." : "Cutout ready. Add exact earring measurements in Brand Workspace for measured scale." : cutoutError || "The cutout could not be prepared from this photo."}</p>
                 </div>
               </div>
             )}
@@ -863,7 +866,7 @@ function ARStudio() {
                 </div>
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? clothingProduct ? "For a cleaner clothing preview, use a transparent PNG of the garment alone, front-facing and laid flat or on a mannequin. Model photos may retain the person; this is an approximate adjustable image overlay, not realistic virtual fitting." : accessoryProduct ? "For sunglasses, use a wide transparent PNG containing only the glasses—not a model wearing them. OFFFEED checks the cutout before placing it over your face." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
+                <p className="max-w-sm text-xs leading-5 text-muted-foreground">{cutoutState === "ready" && productName ? arWidthMm && arHeightMm ? "The product uses the brand’s entered measurements. Landmark placement and on-screen scale are estimates and can vary with camera distance." : "The product cutout is aligned to a live body landmark. Ask the brand to enter its width and height to improve scale; camera distance still affects the preview." : cutoutState === "loading" && productName ? "Creating a free product cutout on this device. The first use downloads the image model; the product photo is not sent to a cutout service." : cutoutState === "error" && productName ? clothingProduct ? "Clothing photos now use fashion-specific segmentation to isolate visible garment pixels and remove the model's face, hair, skin and background. For the cleanest result, use a front-facing photo with arms away from the garment. Hidden fabric cannot be reconstructed; a garment-only transparent PNG gives the best result. This remains an approximate image overlay, not realistic virtual fitting." : accessoryProduct ? "For sunglasses, use a wide transparent PNG containing only the glasses—not a model wearing them. OFFFEED checks the cutout before placing it over your face." : "No sample jewellery is shown for this product. Try a clear product photo with the jewellery separated from the background." : "Preview shapes are illustrative overlays. Select an earring from Discover to preview that product."}</p>
 
               </div>
               {cameraError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{cameraError}</p>}
