@@ -9,14 +9,7 @@ type AuthContext = {
 };
 
 function accountDefaults(context: AuthContext) {
-  const metadata = context.claims.user_metadata && typeof context.claims.user_metadata === "object"
-    ? context.claims.user_metadata as Record<string, unknown>
-    : {};
-  return {
-    user_id: context.userId,
-    email: typeof context.claims.email === "string" ? context.claims.email : null,
-    account_type: metadata.account_type === "brand" ? "brand" : "customer",
-  };
+  return { user_id: context.userId };
 }
 
 async function ensurePreferences(context: AuthContext, db: any, values: Record<string, unknown>) {
