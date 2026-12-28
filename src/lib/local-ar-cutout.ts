@@ -65,7 +65,7 @@ async function getSession(runtime: OrtRuntime): Promise<OrtSession> {
 }
 
 /** Removes a product photo's background on the current device; no image-removal API is called. */
-export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
+export async function removeBackgroundLocally(source: Blob, options: { preserveFineDetails?: boolean } = {}): Promise<Blob> {
   if (!source.type.startsWith("image/")) throw new Error("Choose a supported product image.");
   if (source.size > 12 * 1024 * 1024) throw new Error("The product photo must be 12 MB or smaller.");
 
@@ -78,7 +78,16 @@ export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
     inputCanvas.height = 1024;
     const inputContext = inputCanvas.getContext("2d", { willReadFrequently: true });
     if (!inputContext) throw new Error("Image processing is unavailable in this browser.");
-    inputContext.drawImage(bitmap, 0, 0, 1024, 1024);
+    // Keep the source aspect ratio. Stretching a tall lamp or a wide sofa into a square
+    // changes its silhouette and makes thin/translucent details harder to segment.
+    inputContext.fillStyle = "rgb(127, 127, 127)";
+    inputContext.fillRect(0, 0, 1024, 1024);
+    const fitScale = Math.min(1024 / bitmap.width, 1024 / bitmap.height);
+    const fitWidth = Math.max(1, Math.round(bitmap.width * fitScale));
+    const fitHeight = Math.max(1, Math.round(bitmap.height * fitScale));
+    const fitX = Math.floor((1024 - fitWidth) / 2);
+    const fitY = Math.floor((1024 - fitHeight) / 2);
+    inputContext.drawImage(bitmap, fitX, fitY, fitWidth, fitHeight);
     const pixels = inputContext.getImageData(0, 0, 1024, 1024).data;
     const pixelCount = 1024 * 1024;
     const tensorData = new Float32Array(pixelCount * 3);
@@ -109,7 +118,13 @@ export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
     if (!maskContext) throw new Error("Image processing is unavailable in this browser.");
     const maskImage = maskContext.createImageData(1024, 1024);
     for (let i = 0; i < pixelCount; i++) {
-      const alpha = Math.max(0, Math.min(255, Math.round((((mask[i] ?? min) - min) / (max - min)) * 255)));
+      const normalized = Math.max(0, Math.min(1, ((mask[i] ?? min) - min) / (max - min)));
+      // Living products often contain thin stems, glass, bulbs and glow. A gentler
+      // matte keeps more mid-confidence detail instead of deleting it as background.
+      const shaped = options.preserveFineDetails
+        ? Math.pow(Math.max(0, (normalized - 0.015) / 0.985), 0.72)
+        : normalized;
+      const alpha = Math.round(shaped * 255);
       const at = i * 4;
       maskImage.data[at] = 255;
       maskImage.data[at + 1] = 255;
@@ -124,9 +139,15 @@ export async function removeBackgroundLocally(source: Blob): Promise<Blob> {
     outputCanvas.height = Math.max(1, Math.round(bitmap.height * outputScale));
     const outputContext = outputCanvas.getContext("2d");
     if (!outputContext) throw new Error("Image processing is unavailable in this browser.");
-    outputContext.drawImage(bitmap, 0, 0);
+    outputContext.drawImage(bitmap, 0, 0, outputCanvas.width, outputCanvas.height);
     outputContext.globalCompositeOperation = "destination-in";
-    outputContext.drawImage(maskCanvas, 0, 0, bitmap.width, bitmap.height);
+    // Remove the letterbox padding and map only the fitted image region back to
+    // the original aspect ratio.
+    outputContext.drawImage(
+      maskCanvas,
+      fitX, fitY, fitWidth, fitHeight,
+      0, 0, outputCanvas.width, outputCanvas.height,
+    );
     const output = await new Promise<Blob>((resolve, reject) => {
       outputCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("A transparent cutout could not be created.")), "image/png");
     });
