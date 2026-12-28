@@ -28,7 +28,6 @@ const experiences = [
   { id: "jewellery", title: "Jewellery", description: "Try jewellery with live face, hand, and body tracking.", icon: Gem, status: "Live preview" },
   { id: "accessories", title: "Accessories", description: "Try sunglasses, watches and handbags with live camera tracking.", icon: Glasses, status: "Live preview" },
   { id: "living", title: "Home & Living", description: "Place a product image in your room with your camera. 3D models are optional.", icon: House, status: "Free image AR" },
-  { id: "clothing", title: "Clothing", description: "Preview clothing images against live body landmarks with adjustable placement.", icon: Shirt, status: "Free image preview" },
 ] as const;
 
 type EarringStyle = "stud" | "hoop" | "drop";
