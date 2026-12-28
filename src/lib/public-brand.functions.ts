@@ -281,7 +281,7 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
     // SELECT to fail even though the base product is publicly visible.
     const { data: rows, error } = await supabase
       .from("brand_products")
-      .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, sizes, colors, tags, audience, created_at, status, brand_approved")
+      .select("id, brand_application_id, product_name, description, category, price, product_url, image_path, ar_image_path, ar_model_path, ar_width_mm, ar_height_mm, in_stock, sizes, size_chart, colors, tags, audience, created_at, status, brand_approved")
       .eq("status", "published")
       .eq("brand_approved", true)
       .contains("audience", [data.audience])
@@ -309,7 +309,7 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
 
     // The storage policy exposes only images attached to currently approved,
     // published products. Sign those exact product image paths as a public read.
-    const productPaths = [...new Set((rows ?? []).map((row) => row.image_path).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
+    const productPaths = [...new Set((rows ?? []).flatMap((row) => [row.image_path, row.ar_image_path, row.ar_model_path]).filter((path): path is string => Boolean(path && !path.startsWith("https://"))))];
     const signedUrls = new Map<string, string>();
     if (productPaths.length) {
       const { data: signedFiles, error: signedError } = await supabase.storage
@@ -333,13 +333,13 @@ export const getShopTheLookProducts = createServerFn({ method: "GET" })
         productUrl: row.product_url,
         imageUrl: getImageUrl(row.image_path, signedUrls),
         imageUrls: row.image_path ? [getImageUrl(row.image_path, signedUrls)].filter((url): url is string => Boolean(url)) : [],
-        arImageUrl: null,
-        arModelUrl: null,
-        arWidthMm: null,
-        arHeightMm: null,
-        inStock: true,
+        arImageUrl: getImageUrl(row.ar_image_path, signedUrls),
+        arModelUrl: getImageUrl(row.ar_model_path, signedUrls),
+        arWidthMm: row.ar_width_mm ?? null,
+        arHeightMm: row.ar_height_mm ?? null,
+        inStock: row.in_stock !== false,
         sizes: row.sizes ?? [],
-        sizeChart: null,
+        sizeChart: normalizeProductSizeChart(row.size_chart),
         colors: row.colors ?? [],
         tags: row.tags ?? [],
         audience: row.audience ?? [],
