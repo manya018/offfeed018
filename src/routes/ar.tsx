@@ -27,7 +27,7 @@ export const Route = createFileRoute("/ar")({
 const experiences = [
   { id: "jewellery", title: "Jewellery", description: "Try jewellery with live face, hand, and body tracking.", icon: Gem, status: "Live preview" },
   { id: "accessories", title: "Accessories", description: "Try sunglasses, watches and handbags with live camera tracking.", icon: Glasses, status: "Live preview" },
-  { id: "living", title: "Home & Living", description: "Preview 3D decor and furniture models in your own space.", icon: House, status: "Live preview" },
+  { id: "living", title: "Home & Living", description: "Place a product image in your room with your camera. 3D models are optional.", icon: House, status: "Free image AR" },
   { id: "clothing", title: "Clothing", description: "Explore AI-powered outfit previews using a photo you choose.", icon: Shirt, status: "Coming next" },
 ] as const;
 
@@ -262,13 +262,16 @@ function ARStudio() {
   const { productName, productCategory, imageUrl, arImageUrl, modelUrl, arWidthMm, arHeightMm } = Route.useSearch();
   const jewelleryKind = getJewelleryKind(productCategory ?? "", productName ?? "");
   const accessoryProduct = ["sunglasses", "watch", "handbag"].includes(jewelleryKind);
-  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl ? "living" : accessoryProduct ? "accessories" : "jewellery");
+  const [active, setActive] = useState<(typeof experiences)[number]["id"]>(modelUrl || (productCategory ?? "").toLowerCase().includes("home") ? "living" : accessoryProduct ? "accessories" : "jewellery");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
   const [trackingState, setTrackingState] = useState<TrackingState>("idle");
   const [cutoutState, setCutoutState] = useState<"loading" | "ready" | "error">("loading");
   const [cutoutError, setCutoutError] = useState("");
+  const [livingCutoutUrl, setLivingCutoutUrl] = useState("");
+  const [livingScale, setLivingScale] = useState(42);
+  const [livingPosition, setLivingPosition] = useState({ x: 50, y: 52 });
   const [earringStyle, setEarringStyle] = useState<EarringStyle>("hoop");
   const [metal, setMetal] = useState<Metal>("gold");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -286,6 +289,7 @@ function ARStudio() {
   useEffect(() => {
     productEarringRef.current = null;
     productOverlayRef.current = null;
+    setLivingCutoutUrl("");
     setCutoutError("");
     let cancelled = false;
     const objectUrls: string[] = [];
@@ -305,6 +309,7 @@ function ARStudio() {
         const trimmed = await trimTransparentImage(image, accessoryProduct);
         objectUrls.push(trimmed.url);
         productOverlayRef.current = trimmed.image;
+        if ((productCategory ?? "").toLowerCase().includes("home")) setLivingCutoutUrl(trimmed.url);
       }
       if (!cancelled) setCutoutState("ready");
     };
@@ -356,7 +361,7 @@ function ARStudio() {
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       productEarringRef.current = null;
     };
-  }, [arImageUrl, imageUrl, jewelleryKind]);
+  }, [arImageUrl, imageUrl, jewelleryKind, productCategory]);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -379,7 +384,7 @@ function ARStudio() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        video: { facingMode: { ideal: active === "living" ? "environment" : "user" }, width: { ideal: 1280 }, height: { ideal: 960 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -414,7 +419,7 @@ function ARStudio() {
   }, [cameraOpen]);
 
   useEffect(() => {
-    if (!cameraReady || !videoRef.current || !canvasRef.current) return;
+    if (active === "living" || !cameraReady || !videoRef.current || !canvasRef.current) return;
     let cancelled = false;
     let animationFrame = 0;
     let lastVideoTime = -1;
@@ -627,7 +632,7 @@ function ARStudio() {
       const canvas = canvasRef.current;
       if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [cameraReady, jewelleryKind]);
+  }, [active, cameraReady, jewelleryKind]);
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -650,7 +655,7 @@ function ARStudio() {
           <div className="mx-auto max-w-3xl text-center">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary"><House className="h-4 w-4"/> OFFFEED LIVING AR</div>
             <h1 className="font-display text-5xl font-medium leading-[0.98] sm:text-7xl">Make room for <em className="text-primary">something lovely.</em></h1>
-            <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">Explore this 3D product, rotate it, and place it in your space on a compatible phone.</p>
+            <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">{modelUrl ? "Explore this optional 3D product model and place it in your space." : "Preview this product in your room using a free image-based camera overlay. No 3D model is needed."}</p>
           </div>
           <div className="mx-auto mt-10 max-w-4xl overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-soft">
             {productName && <div className="border-b border-border p-5"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Selected for your space</p><h2 className="mt-1 font-display text-2xl">{productName}</h2></div>}
@@ -672,9 +677,12 @@ function ARStudio() {
                   })
                 : modelUrl && isUsdz
                   ? <div className="max-w-md text-center"><House className="mx-auto size-12 text-primary"/><h3 className="mt-4 font-display text-2xl">Open this model in your space</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">This USDZ file is ready for Apple Quick Look on a compatible iPhone or iPad. For an interactive 3D preview across more devices, the brand should also upload a GLB model.</p><a href={modelUrl} rel="ar" className="mt-5 inline-flex rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">View in your space</a></div>
-                  : <div className="max-w-md text-center"><House className="mx-auto size-12 text-muted-foreground"/><h3 className="mt-4 font-display text-2xl">3D model unavailable</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">This product does not have a room-preview model yet. You can still browse its photos and shop as usual.</p></div>}
+                  : <div className="w-full max-w-3xl">{livingCutoutUrl ? <div className="w-full"><div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-neutral-900">{cameraOpen ? <><video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover"/><img src={livingCutoutUrl} alt={productName ? productName + " room preview" : "Living product preview"} draggable={false}
+                              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); const rect = event.currentTarget.parentElement?.getBoundingClientRect(); if (rect) setLivingPosition({ x: Math.max(5, Math.min(95, ((event.clientX - rect.left) / rect.width) * 100)), y: Math.max(5, Math.min(95, ((event.clientY - rect.top) / rect.height) * 100)) }); }}
+                              onPointerMove={(event) => { if ((event.buttons & 1) !== 1) return; const rect = event.currentTarget.parentElement?.getBoundingClientRect(); if (rect) setLivingPosition({ x: Math.max(5, Math.min(95, ((event.clientX - rect.left) / rect.width) * 100)), y: Math.max(5, Math.min(95, ((event.clientY - rect.top) / rect.height) * 100)) }); }}
+                              className="absolute z-10 max-h-[85%] -translate-x-1/2 -translate-y-1/2 cursor-move select-none object-contain drop-shadow-xl" style={{ left: livingPosition.x + "%", top: livingPosition.y + "%", width: livingScale + "%", touchAction: "none" }}/><span className="absolute left-3 top-3 rounded-full bg-black/55 px-3 py-1.5 text-xs text-white">Image preview · camera stays on your device</span></> : <div className="absolute inset-0 grid place-items-center px-6 text-center text-white"><div><img src={livingCutoutUrl} alt={productName ?? "Living product"} className="mx-auto mb-4 max-h-52 max-w-[70%] object-contain drop-shadow-xl"/><h3 className="font-display text-2xl">Place it in your room</h3><p className="mt-2 text-sm text-white/75">Open your camera, then compare the product in your space.</p><Button className="mt-5" onClick={() => void startCamera()}><Camera className="mr-2 size-4"/>Open room camera</Button></div></div>}</div>{cameraOpen && <div className="mt-4 flex items-center gap-3"><label htmlFor="living-ar-scale" className="text-sm font-medium">Size</label><input id="living-ar-scale" type="range" min="15" max="85" value={livingScale} onChange={(event) => setLivingScale(Number(event.target.value))} className="min-w-0 flex-1"/><span className="w-10 text-right text-xs text-muted-foreground">{livingScale}%</span><Button variant="outline" size="sm" onClick={stopCamera}>Close camera</Button></div>}</div> : <div className="max-w-md text-center"><House className="mx-auto size-12 text-muted-foreground"/><h3 className="mt-4 font-display text-2xl">{cutoutState === "loading" ? "Preparing your free AR image…" : "Room preview unavailable"}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{cutoutState === "loading" ? "OFFFEED is preparing a transparent product image on this device. No paid AI service is used." : cutoutError || "This product photo could not be prepared for the room preview."}</p></div>}</div>}
             </div>
-            <div className="border-t border-border p-5"><p className="text-xs leading-5 text-muted-foreground">Room placement requires a supported mobile browser and AR-capable device. GLB is recommended for cross-device 3D viewing; USDZ supports Apple Quick Look. The preview is an estimate—check the product dimensions before buying.</p><Button variant="outline" className="mt-4" onClick={() => window.history.back()}>Back to OFFFEED</Button></div>
+            <div className="border-t border-border p-5"><p className="text-xs leading-5 text-muted-foreground">{modelUrl ? "3D room placement requires a compatible AR-capable device. Check product dimensions before buying." : "This free image-based preview is an approximate visual overlay, not a dimensionally accurate 3D model or surface-tracked placement. Camera video stays on your device; adjust the image size to compare the look in your room."}</p><Button variant="outline" className="mt-4" onClick={() => window.history.back()}>Back to OFFFEED</Button></div>
           </div>
         </section>
       </main>
@@ -709,7 +717,7 @@ function ARStudio() {
             {experiences.map((experience) => {
               const Icon = experience.icon;
               const selected = active === experience.id;
-              const available = experience.id === "jewellery" || experience.id === "accessories" || (experience.id === "living" && Boolean(modelUrl));
+              const available = experience.id === "jewellery" || experience.id === "accessories" || (experience.id === "living" && Boolean(modelUrl || arImageUrl || imageUrl));
               return (
                 <button
                   key={experience.id}

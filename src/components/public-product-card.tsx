@@ -21,7 +21,7 @@ export function PublicProductCard({ product, spotlightCampaignId }: { product: P
   const [imageIndex, setImageIndex] = useState(0);
   const [visitorId] = useState(() => { try { const key = "offfeed-analytics-visitor"; let id = localStorage.getItem(key); if (!id) { id = crypto.randomUUID(); localStorage.setItem(key, id); } return id; } catch { return crypto.randomUUID(); } });
   const arSearchText = `${product.category} ${product.productName} ${(product.tags ?? []).join(" ")}`.toLowerCase();
-  const supportsLivingAr = product.audience.includes("home") && Boolean(product.arModelUrl);
+  const supportsLivingAr = product.audience.includes("home") && Boolean(product.arImageUrl || product.arModelUrl || product.imageUrl || product.imageUrls?.length);
   const supportsArTryOn = /jewellery|jewelry|earring|studs?|hoops?|jhumkas?|drops?|necklace|pendant|rings?|bracelets?|bangles?|anklets?|maang.?tikka|nose.?pins?|brooch|jewellery sets?|jewelry sets?|sunglasses|sun glasses|eyewear|spectacles|shades|watches?|timepieces?|handbags?|purses?|totes?|cross.?body|sling bags?|shoulder bags?/.test(arSearchText);
 
   useEffect(() => { if (spotlightCampaignId) void recordSpotlightEvent({ data: { campaignId: spotlightCampaignId, productId: product.id, eventType: "view", visitorId } }); }, [spotlightCampaignId, product.id, visitorId]);
@@ -147,7 +147,7 @@ export function PublicProductCard({ product, spotlightCampaignId }: { product: P
           </Button>
           <Button variant="ghost" size="icon" aria-label={`Share ${product.productName}`} onClick={shareProduct}><Share2 /></Button>
         </div>
-        {supportsLivingAr && <Button asChild variant="outline" className="mt-2 w-full border-primary/40 text-primary hover:bg-primary/5"><Link to="/ar" search={{ productName: product.productName, productCategory: product.category, modelUrl: product.arModelUrl ?? "" }}><Sparkles className="mr-2 size-4" /> View in your room</Link></Button>}
+        {supportsLivingAr && <Button asChild variant="outline" className="mt-2 w-full border-primary/40 text-primary hover:bg-primary/5"><Link to="/ar" search={{ productName: product.productName, productCategory: product.category, imageUrl: product.imageUrl ?? product.imageUrls?.[0] ?? "", arImageUrl: product.arImageUrl ?? "", modelUrl: product.arModelUrl ?? "" }}><Sparkles className="mr-2 size-4" /> Preview in your room</Link></Button>}
         {supportsArTryOn && (
           <Button asChild variant="outline" className="mt-2 w-full border-primary/40 text-primary hover:bg-primary/5">
             <Link to="/ar" search={{ productName: product.productName, productCategory: product.category, imageUrl: product.imageUrl ?? product.imageUrls?.[0] ?? "", arImageUrl: product.arImageUrl ?? "", arWidthMm: product.arWidthMm ?? undefined, arHeightMm: product.arHeightMm ?? undefined }}><Sparkles className="mr-2 size-4" /> Try in AR</Link>
