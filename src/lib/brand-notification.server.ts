@@ -1,3 +1,5 @@
+import { env } from "cloudflare:workers";
+
 const NOTIFY_ADDRESS = "offfeeed@gmail.com";
 const FROM_ADDRESS = "OFFFEED <notifications@offfeed.co.in>";
 const RESEND_API_URL = "https://api.resend.com/emails";
@@ -6,7 +8,7 @@ const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 async function sendVerifiedEmail(to: string, subject: string, text: string, html: string): Promise<void> {
-  const apiKey = process.env["RESEND_API_KEY"];
+  const apiKey = (env as { RESEND_API_KEY?: string }).RESEND_API_KEY;
   if (!apiKey) throw new Error("Resend is not configured: RESEND_API_KEY is missing.");
 
   const response = await fetch(RESEND_API_URL, {
