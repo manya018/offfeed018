@@ -1,4 +1,4 @@
-const PUBLIC_APP_URL = "https://offfeed018.lovable.app";
+const PUBLIC_APP_URL = "https://offfeed.co.in";
 
 type ApprovalPayload = {
   applicationId: string;
