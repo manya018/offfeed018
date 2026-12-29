@@ -201,17 +201,17 @@ export const getActiveSpotlightCampaigns = createServerFn({ method: "GET" })
     const db = supabaseAdmin as any;
     const now = new Date().toISOString();
     const { data: campaigns, error } = await db.from("spotlight_campaigns")
-      .select("id, audience, duration_days, starts_at, ends_at, brand_applications(id, brand_name, public_handle, category), spotlight_campaign_products(product_id, position, brand_products(id, product_name, description, category, price, product_url, image_path, image_paths, sizes, size_chart, colors, tags, audience, created_at, status, brand_approved))")
+      .select("id, audience, duration_days, starts_at, ends_at, brand_applications(id, brand_name, public_handle, category, status), spotlight_campaign_products(product_id, position, brand_products(id, product_name, description, category, price, product_url, image_path, image_paths, sizes, size_chart, colors, tags, audience, created_at, status, brand_approved))")
       .eq("audience", data.audience).eq("status", "active").in("payment_status", ["paid", "waived"])
       .lte("starts_at", now).gt("ends_at", now).order("starts_at", { ascending: false }).limit(30);
     if (error) throw new Error("Spotlight features could not be loaded.");
     const rows = (campaigns ?? []).flatMap((campaign: any) => {
       const brand = campaign.brand_applications;
       const selected = (campaign.spotlight_campaign_products ?? [])
-        .filter((item: any) => item.brand_products?.status === "published")
+        .filter((item: any) => item.brand_products?.status === "published" && item.brand_products?.brand_approved === true)
         .sort((a: any, b: any) => a.position - b.position)
         .map((item: any) => ({ ...item.brand_products, brand }));
-      if (!brand?.public_handle || selected.length < 2) return [];
+      if (brand?.status !== "approved" || !brand?.public_handle || selected.length < 2) return [];
       const week = Math.floor(Date.now() / 604800000);
       const offset = week % selected.length;
       const rotated = [...selected.slice(offset), ...selected.slice(0, offset)];
