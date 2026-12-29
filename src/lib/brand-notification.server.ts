@@ -143,3 +143,34 @@ export async function sendOwnerResendTestEmail(): Promise<void> {
   const html = `<div style="font-family:Helvetica,Arial,sans-serif;line-height:1.7;color:#2b1c18"><h2>OFFFEED email test</h2><p>Your Resend integration is connected and able to send transactional email.</p><p>With care,<br>OFFFEED team</p></div>`;
   await sendVerifiedEmail(NOTIFY_ADDRESS, "OFFFEED email integration test", text, html);
 }
+
+/**
+ * Private sale-notification delivery test.
+ * The recipient is intentionally fixed to the OFFFEED operations inbox.
+ */
+export async function sendSaleNotificationTestEmail(
+  subject: string,
+  text: string,
+): Promise<void> {
+  const safeSubject = String(subject || "OFFFEED sale notification test")
+    .slice(0, 180);
+
+  const safeText = String(text || "OFFFEED email delivery test.")
+    .slice(0, 3000);
+
+  const html = `
+    <div style="font-family:Helvetica,Arial,sans-serif;line-height:1.7;color:#2b1c18">
+      <h2>OFFFEED sale notification test</h2>
+      <p>${escapeHtml(safeText).replace(/\n/g, "<br>")}</p>
+      <p>Private delivery test. Customer email delivery is not enabled.</p>
+      <p>OFFFEED team</p>
+    </div>
+  `;
+
+  await sendVerifiedEmail(
+    "offfeeed@gmail.com",
+    safeSubject,
+    safeText,
+    html,
+  );
+}
