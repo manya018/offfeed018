@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Camera, CameraOff, Glasses, Gem, House, Shirt, Sparkles, X } from "lucide-react";
-import { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
+import type { FaceLandmarker, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { createElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { extractClothingCutoutLocally, removeBackgroundLocally } from "@/lib/local-ar-cutout";
@@ -446,7 +446,7 @@ function ARStudio() {
     const initialise = async () => {
       setTrackingState("loading");
       try {
-        const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+        // Keep the large computer-vision runtime out of ordinary shopping pages.\n        // Download it only after a shopper explicitly starts live AR tracking.\n        const { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } = await import("@mediapipe/tasks-vision");\n        const vision = await FilesetResolver.forVisionTasks(WASM_URL);
         if (cancelled) return;
         const options = {
           baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" as const },
