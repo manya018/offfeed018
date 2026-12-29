@@ -50,7 +50,7 @@ function OwnerAdminDashboard() {
   const [productSearch, setProductSearch] = useState("");
   const [productStatus, setProductStatus] = useState("all");
   const queryClient = useQueryClient();
-  const overview = useQuery({ queryKey: ["owner-admin", "overview"], queryFn: () => getAdminOverview(), retry: 1 });
+  const overview = useQuery({ queryKey: ["owner-admin", "overview"], queryFn: () => getAdminOverview(), enabled: section === "overview", retry: 1 });
   const brands = useQuery({ queryKey: ["owner-admin", "brands"], queryFn: () => getAdminBrands(), enabled: section === "brands" || section === "overview", retry: 1 });
   const products = useQuery({ queryKey: ["owner-admin", "products"], queryFn: () => getAdminProducts(), enabled: section === "products", retry: 1 });
   const updateStatus = useMutation({
