@@ -1,5 +1,7 @@
 import { env } from "cloudflare:workers";
 
+// Cloudflare production deploy trigger: Resend secrets are read from Worker bindings.
+
 const NOTIFY_ADDRESS = "offfeeed@gmail.com";
 const FROM_ADDRESS = "OFFFEED <notifications@offfeed.co.in>";
 const RESEND_API_URL = "https://api.resend.com/emails";
