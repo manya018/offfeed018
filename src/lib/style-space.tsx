@@ -14,14 +14,27 @@ export function StyleSpaceProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("offfeed-style-space");
-    if (saved === "her" || saved === "him" || saved === "home") setSpaceState(saved);
-    setHydrated(true);
+    // Storage can be unavailable (for example, in private browsing or when
+    // the browser blocks site data). Never let a preference read crash the app.
+    try {
+      const saved = window.localStorage.getItem("offfeed-style-space");
+      if (saved === "her" || saved === "him" || saved === "home") setSpaceState(saved);
+    } catch {
+      // Keep the default "her" space for this session.
+    } finally {
+      setHydrated(true);
+    }
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset["styleSpace"] = space;
-    if (hydrated) window.localStorage.setItem("offfeed-style-space", space);
+    if (hydrated) {
+      try {
+        window.localStorage.setItem("offfeed-style-space", space);
+      } catch {
+        // The selected space still works in memory if persistence is blocked.
+      }
+    }
   }, [space, hydrated]);
 
   const setSpace = (nextSpace: StyleSpace) => setSpaceState(nextSpace);
