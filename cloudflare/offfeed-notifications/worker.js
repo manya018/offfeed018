@@ -289,8 +289,49 @@ export default {
       }
     }
 
-    return json({ error: "Not found" }, 404);
-  },
+if (
+  request.method === "POST" &&
+  url.pathname === "/diagnostics/sale-email"
+) {
+  if (
+    !env.OFFFEED_WORKER_SECRET ||
+    request.headers.get("Authorization") !==
+      `Bearer ${env.OFFFEED_WORKER_SECRET}`
+  ) {
+    return json({ error: "Unauthorized" }, 401);
+  }
+
+  try {
+    const response = await fetch(
+      "https://www.offfeed.co.in/internal/sale-email-test",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-offfeed-worker-secret": env.OFFFEED_WORKER_SECRET,
+        },
+        body: JSON.stringify({
+          subject: "OFFFEED sale notification integration test",
+          text: "Your Cloudflare notification Worker successfully reached the OFFFEED Resend email service.",
+        }),
+      }
+    );
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      console.error("Sale email test failed", response.status);
+      return json({ ok: false, error: "Email test failed" }, 502);
+    }
+
+    return json({ ok: true, result });
+  } catch (error) {
+    console.error("Sale email test request failed", error);
+    return json({ ok: false, error: "Email service unreachable" }, 502);
+  }
+}
+
+return json({ error: "Not found" }, 404);  },
 
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(processJobs(env).catch((error) => {
