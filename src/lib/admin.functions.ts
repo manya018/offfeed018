@@ -22,25 +22,20 @@ export const getAdminOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     requireOwner(context);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const [brands, pendingBrands, products, orders, returns] = await Promise.all([
-      supabaseAdmin.from("brand_applications").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("brand_applications").select("id", { count: "exact", head: true }).eq("status", "under_review"),
-      supabaseAdmin.from("brand_products").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("brand_orders").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("order_returns").select("id", { count: "exact", head: true }),
-    ]);
-    const errors = [brands.error, pendingBrands.error, products.error, orders.error, returns.error].filter(Boolean);
-    if (errors.length) {
-      console.error("[admin-overview] Failed to load marketplace counts", errors);
-      throw new Error("Marketplace overview could not be loaded. Check the Supabase server configuration and database connectivity.");
+    // Use the authenticated owner session and a narrowly scoped owner-only RPC.
+    // This overview no longer depends on SUPABASE_SERVICE_ROLE_KEY.
+    const db = context.supabase as any;
+    const { data, error } = await db.rpc("get_owner_admin_overview");
+    if (error) {
+      console.error("[admin-overview] Owner overview RPC failed", error);
+      throw new Error("Marketplace overview could not be loaded. Apply the owner admin overview migration and try again.");
     }
-    return {
-      totalBrands: brands.count ?? 0,
-      pendingBrands: pendingBrands.count ?? 0,
-      totalProducts: products.count ?? 0,
-      totalOrders: orders.count ?? 0,
-      openReturns: returns.count ?? 0,
+    return data as {
+      totalBrands: number;
+      pendingBrands: number;
+      totalProducts: number;
+      totalOrders: number;
+      openReturns: number;
     };
   });
 
